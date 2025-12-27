@@ -1,6 +1,7 @@
 // Next, React
 import { FC, useState } from 'react';
 import pkg from '../../../package.json';
+import Decimal from 'break_infinity.js';
 
 // ❌ DO NOT EDIT ANYTHING ABOVE THIS LINE
 
@@ -134,12 +135,12 @@ const CONSTANTS = {
   // Debug settings (set to false for production)
   DEBUG: {
     HEAT_PER_SECOND: 0.02,  // 2% heat increase per second for testing
-    ENABLED: true,          // Toggle debug mode
+    ENABLED: false,         // Toggle debug mode - DISABLED for production
   },
   INITIAL_STATE: {
-    CASH: 0,
+    CASH: 5,              // Start with $5 - just enough to buy first venture
     HEAT: 0,
-    PEAK_CASH: 0,
+    PEAK_CASH: 5,
   }
 };
 
@@ -173,15 +174,126 @@ const VENTURE_DATA: VentureDef[] = [
   { id: 12, name: "Shadow Government", baseCost: 3715041853440, baseRevenue: 700000000, baseTime: 300000, sprite: { x: 429, y: 286, w: 127, h: 105 }, mru: 250, milestones: [2, 6, 12, 25, 50, 100, 175, 250] },
 ];
 
-// -----------------------------------------------------------------------------
+// Staff data - one per venture (auto-collectors when hired)
+interface StaffDef {
+  id: number;
+  ventureId: number;
+  name: string;
+  title: string;
+  cost: number;
+}
+
+const STAFF_DATA: StaffDef[] = [
+  { id: 1, ventureId: 1, name: 'Mickey "One-Eye" Russo', title: 'Street Thug', cost: 1000 },
+  { id: 2, ventureId: 2, name: 'Fingers Malone', title: 'Hustler', cost: 10000 },
+  { id: 3, ventureId: 3, name: 'Smokey Davis', title: 'Pusher', cost: 100000 },
+  { id: 4, ventureId: 4, name: 'Jackie "The Shark" Lao', title: 'Bookie', cost: 1000000 },
+  { id: 5, ventureId: 5, name: 'Slick Eddie Valentine', title: 'Runner', cost: 10000000 },
+  { id: 6, ventureId: 6, name: 'Nina Volkov', title: 'Smuggler', cost: 100000000 },
+  { id: 7, ventureId: 7, name: 'Frankie "Dice" Moretti', title: 'Pit Boss', cost: 1000000000 },
+  { id: 8, ventureId: 8, name: 'Victor "The Collector" Crane', title: 'Cleaner', cost: 10000000000 },
+  { id: 9, ventureId: 9, name: 'Dr. Bernard Phillips', title: 'Recruiter', cost: 100000000000 },
+  { id: 10, ventureId: 10, name: 'Alexandra Sterling-Moore', title: 'Analyst', cost: 1000000000000 },
+  { id: 11, ventureId: 11, name: 'William Crawford III', title: 'Lobbyist', cost: 10000000000000 },
+  { id: 12, ventureId: 12, name: 'Maximilian von Richter', title: 'Puppeteer', cost: 100000000000000 },
+];
+
+// Upgrade data - 36 venture-specific + 12 global
+interface UpgradeDef {
+  id: number;
+  ventureId: number | null; // null = global upgrade
+  name: string;
+  cost: number;
+  effect: { type: 'profit' | 'speed' | 'heat'; multiplier: number };
+  flavor: string;
+}
+
+// Sequence order for unlocking (index = unlock order)
+const UPGRADE_SEQUENCE = [
+  // Tier 1
+  1, 2, 3, 4, 37, 5, 6, 7, 8, 38, 9, 10, 11, 12, 39,
+  // Tier 2  
+  13, 14, 15, 16, 40, 17, 18, 19, 20, 41, 21, 22, 23, 24, 42,
+  // Tier 3
+  25, 26, 27, 28, 43, 29, 30, 31, 32, 44, 33, 34, 35, 36, 45,
+  // Final globals
+  46, 47, 48
+];
+
+const UPGRADE_DATA: UpgradeDef[] = [
+  // V1: Expired Food
+  { id: 1, ventureId: 1, name: 'New Expiration Labels', cost: 250, effect: { type: 'profit', multiplier: 3 }, flavor: 'Sticky and misleading.' },
+  { id: 13, ventureId: 1, name: 'School Lunch Contract', cost: 5000, effect: { type: 'profit', multiplier: 4 }, flavor: "They won't notice." },
+  { id: 25, ventureId: 1, name: 'Dumpster Diving Team', cost: 50000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Fresh from the bin.' },
+  // V2: Replica Goods
+  { id: 2, ventureId: 2, name: 'Better Glue', cost: 3000, effect: { type: 'profit', multiplier: 3 }, flavor: 'It holds... mostly.' },
+  { id: 14, ventureId: 2, name: 'Fake Certificates', cost: 12000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Genuine Italian leather.' },
+  { id: 26, ventureId: 2, name: 'Canal Street Stall', cost: 150000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Prime location.' },
+  // V3: The Green Room
+  { id: 3, ventureId: 3, name: 'UV Lights', cost: 50000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Grow faster.' },
+  { id: 15, ventureId: 3, name: 'Hydroponics System', cost: 200000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Water cooled.' },
+  { id: 27, ventureId: 3, name: 'Discreet Packaging', cost: 1000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Pizza delivery style.' },
+  // V4: Protection Racket
+  { id: 4, ventureId: 4, name: 'Baseball Bats', cost: 250000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Wooden persuasion.' },
+  { id: 16, ventureId: 4, name: 'Local Police Bribe', cost: 1000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Look the other way.' },
+  { id: 28, ventureId: 4, name: 'Insurance Policy', cost: 5000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Faster collections.' },
+  // V5: The Snowline
+  { id: 5, ventureId: 5, name: 'Cutting Agents', cost: 5000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Stretch the product.' },
+  { id: 17, ventureId: 5, name: 'Fast Boats', cost: 25000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Import logistics.' },
+  { id: 29, ventureId: 5, name: 'Private Airstrip', cost: 100000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Flying high.' },
+  // V6: Hardware Export
+  { id: 6, ventureId: 6, name: 'Shipping Containers', cost: 50000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Lost at sea.' },
+  { id: 18, ventureId: 6, name: 'Customs Override', cost: 250000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Green lane.' },
+  { id: 30, ventureId: 6, name: 'Conflict Zone Demand', cost: 1000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Selling to both sides.' },
+  // V7: The Neon Den
+  { id: 7, ventureId: 7, name: 'Weighted Dice', cost: 500000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Luck favors the house.' },
+  { id: 19, ventureId: 7, name: 'Card Counting AI', cost: 2000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Beat the players.' },
+  { id: 31, ventureId: 7, name: 'VIP Whale Program', cost: 10000000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Champagne and regret.' },
+  // V8: The Wash & Fold
+  { id: 8, ventureId: 8, name: 'Extra Spin Cycle', cost: 2000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Squeaky clean cash.' },
+  { id: 20, ventureId: 8, name: 'Shell Company Network', cost: 10000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Layers of legitimacy.' },
+  { id: 32, ventureId: 8, name: 'Offshore Accounts', cost: 50000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Instant transfers.' },
+  // V9: Talent Agency
+  { id: 9, ventureId: 9, name: 'Velvet Rope Access', cost: 25000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Exclusive clientele.' },
+  { id: 21, ventureId: 9, name: 'NDAs & Lawyers', cost: 100000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Quick settlements.' },
+  { id: 33, ventureId: 9, name: 'Celebrity Blackmail', cost: 500000000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Everyone has secrets.' },
+  // V10: Crypto Rug
+  { id: 10, ventureId: 10, name: 'Discord Shills', cost: 200000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'To the moon! 🚀' },
+  { id: 22, ventureId: 10, name: 'Influencer Pump', cost: 1000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Viral marketing.' },
+  { id: 34, ventureId: 10, name: 'Exit Liquidity', cost: 5000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Thanks for playing.' },
+  // V11: City Hall Lobby
+  { id: 11, ventureId: 11, name: 'Campaign Donations', cost: 2000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Democracy in action.' },
+  { id: 23, ventureId: 11, name: 'Zoning Favors', cost: 10000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Fast permits.' },
+  { id: 35, ventureId: 11, name: 'No-Bid Contracts', cost: 50000000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Public-private partnership.' },
+  // V12: Shadow Government
+  { id: 12, ventureId: 12, name: 'Puppet Politicians', cost: 50000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Dancing on strings.' },
+  { id: 24, ventureId: 12, name: 'Media Monopoly', cost: 250000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Control the cycle.' },
+  { id: 36, ventureId: 12, name: 'World Bank Access', cost: 1000000000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'The final lever.' },
+  // Global Upgrades (ventureId: null)
+  { id: 37, ventureId: null, name: 'Burner Phones', cost: 10000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Untraceable comms.' },
+  { id: 38, ventureId: null, name: 'Getaway Van', cost: 500000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Quick exits.' },
+  { id: 39, ventureId: null, name: 'Crooked Accountant', cost: 10000000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Creative numbers.' },
+  { id: 40, ventureId: null, name: 'Safe House Network', cost: 50000000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Hideouts everywhere.' },
+  { id: 41, ventureId: null, name: 'Police Scanner', cost: 500000000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Stay one step ahead.' },
+  { id: 42, ventureId: null, name: 'Senator on Payroll', cost: 5000000000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Expedited approvals.' },
+  { id: 43, ventureId: null, name: 'International Syndicate', cost: 50000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Global reach.' },
+  { id: 44, ventureId: null, name: 'Private Army', cost: 500000000000, effect: { type: 'speed', multiplier: 1.5 }, flavor: 'Muscle for hire.' },
+  { id: 45, ventureId: null, name: 'Intelligence Agency Mole', cost: 5000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Eyes everywhere.' },
+  { id: 46, ventureId: null, name: 'Swiss Vault', cost: 50000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Untouchable reserves.' },
+  { id: 47, ventureId: null, name: 'New Identity', cost: 200000000000000, effect: { type: 'heat', multiplier: 0.5 }, flavor: 'Disappearing act.' },
+  { id: 48, ventureId: null, name: 'Puppet Master', cost: 1000000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Pull all strings.' },
+];
+
+
 // HELPER FUNCTIONS
 // -----------------------------------------------------------------------------
-const formatMoney = (amount: number): string => {
-  if (amount < 1000) return `$${amount.toFixed(0)}`;
+const formatMoney = (amount: number | Decimal): string => {
+  const num = amount instanceof Decimal ? amount.toNumber() : amount;
+  if (num < 1000) return `$${num.toFixed(0)}`;
 
   // Find appropriate suffix
   let tier = 0;
-  let scaled = amount;
+  let scaled = num;
   while (scaled >= 1000 && tier < CONSTANTS.SUFFIXES.length - 1) {
     scaled /= 1000;
     tier++;
@@ -259,6 +371,34 @@ const getEffectiveStats = (baseRevenue: number, baseTime: number, owned: number,
 // Buy modifier types
 type BuyModifier = 'x1' | 'x10' | 'x50' | 'xMax' | 'xNext';
 
+// Get upgrade multipliers for a specific venture
+const getUpgradeMultipliers = (ventureId: number, upgrades: boolean[]) => {
+  let profitMult = 1;
+  let speedMult = 1;
+
+  // Venture-specific upgrades
+  UPGRADE_DATA.filter(u => u.ventureId === ventureId && upgrades[u.id - 1])
+    .forEach(u => {
+      if (u.effect.type === 'profit') profitMult *= u.effect.multiplier;
+      if (u.effect.type === 'speed') speedMult *= u.effect.multiplier;
+    });
+
+  // Global upgrades (ventureId === null)
+  UPGRADE_DATA.filter(u => u.ventureId === null && upgrades[u.id - 1])
+    .forEach(u => {
+      if (u.effect.type === 'profit') profitMult *= u.effect.multiplier;
+      if (u.effect.type === 'speed') speedMult *= u.effect.multiplier;
+    });
+
+  return { profitMult, speedMult };
+};
+
+// Get heat multiplier from upgrades (New Identity upgrade)
+const getHeatMultiplier = (upgrades: boolean[]) => {
+  const hasNewIdentity = upgrades[46]; // Upgrade id=47 (0-indexed = 46)
+  return hasNewIdentity ? 0.5 : 1;
+};
+
 // -----------------------------------------------------------------------------
 // GAME COMPONENT
 // -----------------------------------------------------------------------------
@@ -286,6 +426,22 @@ const GameSandbox: FC = () => {
   const [bgmMuted, setBgmMuted] = useState(false);
   const [volume, setVolume] = useState(80);
   const [buyModifier, setBuyModifier] = useState<BuyModifier>('x1');
+
+  // Page navigation
+  const [currentPage, setCurrentPage] = useState<'main' | 'empire' | 'staff' | 'upgrades'>('main');
+  const [empireTab, setEmpireTab] = useState<'ventures' | 'statistics'>('ventures');
+  const [staffTab, setStaffTab] = useState<'hired' | 'available'>('available');
+  const [selectedVenture, setSelectedVenture] = useState<number | null>(null);
+
+  // Staff ownership (true = hired)
+  const [staff, setStaff] = useState<boolean[]>(Array(12).fill(false));
+
+  // Statistics tracking
+  const [stats, setStats] = useState({ totalBribed: 0, timesJailed: 0, timeInJail: 0 });
+  const [revenueDisplayMode, setRevenueDisplayMode] = useState<'s' | 'm' | 'h'>('s');
+
+  // Upgrades (true = purchased)
+  const [upgrades, setUpgrades] = useState<boolean[]>(Array(48).fill(false));
 
   // Derived state
   const currentTitle = getCurrentTitle(peakCash);
@@ -404,31 +560,42 @@ const GameSandbox: FC = () => {
     return () => clearInterval(debugInterval);
   }, [isJailed]);
 
-  // Game Loop
+  // Game Loop (with upgrade multipliers and staff auto-collection)
   useEffect(() => {
     const interval = setInterval(() => {
       setVentures(prev => {
         let earned = 0;
         const nextVentures = prev.map(v => {
           let newTimer = v.timer;
+          const hasStaff = staff[v.id - 1]; // Staff auto-runs this venture
 
-          // MANUAL MODE: Only run if timer > 0 (triggered by click)
+          // Get upgrade multipliers for this venture
+          const { profitMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
+          const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.baseRevenue, v.baseTime, v.owned, v.milestones);
+          const finalTime = effectiveTime / speedMult;
+          const finalRevenue = effectiveRevenue * profitMult;
+
+          // Auto-start for staffed ventures
+          if (hasStaff && v.owned > 0 && newTimer === 0) {
+            newTimer = 0.1;
+          }
+
+          // Run timer if active
           if (newTimer > 0) {
             newTimer += CONSTANTS.MATH.TICK_RATE_MS;
-            if (newTimer >= v.baseTime) {
+            if (newTimer >= finalTime) {
               // Cycle Complete
-              earned += v.baseRevenue * v.owned;
-              newTimer = 0; // Reset to 0 (requires re-click)
+              earned += finalRevenue;
+              newTimer = hasStaff ? 0.1 : 0; // Auto-restart if staffed
             }
           }
 
-          return { ...v, timer: newTimer, progress: Math.min(100, (newTimer / v.baseTime) * 100) };
+          return { ...v, timer: newTimer, progress: Math.min(100, (newTimer / finalTime) * 100) };
         });
 
         if (earned > 0) {
           setCash(c => {
             const newCash = c + earned;
-            // Track peak cash for title progression
             setPeakCash(peak => Math.max(peak, newCash));
             return newCash;
           });
@@ -438,7 +605,57 @@ const GameSandbox: FC = () => {
     }, CONSTANTS.MATH.TICK_RATE_MS);
 
     return () => clearInterval(interval);
+  }, [staff, upgrades]);
+
+  // Save game state to localStorage
+  const saveGame = () => {
+    const save = {
+      version: 1,
+      cash,
+      peakCash,
+      ventures: ventures.map(v => ({ id: v.id, owned: v.owned, timer: v.timer, progress: v.progress })),
+      staff,
+      upgrades,
+      stats,
+      heat,
+      selectedAvatar,
+      lastSave: Date.now()
+    };
+    localStorage.setItem('syndicateInc_save', JSON.stringify(save));
+    console.log('[Syndicate Inc] Game saved');
+  };
+
+  // Load game state from localStorage
+  useEffect(() => {
+    const raw = localStorage.getItem('syndicateInc_save');
+    if (!raw) return;
+
+    try {
+      const save = JSON.parse(raw);
+      if (save.version === 1) {
+        setCash(save.cash || 0);
+        setPeakCash(save.peakCash || 0);
+        setVentures(prev => prev.map(v => {
+          const saved = save.ventures.find((s: any) => s.id === v.id);
+          return saved ? { ...v, owned: saved.owned, timer: saved.timer, progress: saved.progress } : v;
+        }));
+        setStaff(save.staff || Array(12).fill(false));
+        setUpgrades(save.upgrades || Array(48).fill(false));
+        setStats(save.stats || { totalBribed: 0, timesJailed: 0, timeInJail: 0 });
+        setHeat(save.heat || 0);
+        setSelectedAvatar(save.selectedAvatar || 0);
+        console.log('[Syndicate Inc] Game loaded from save');
+      }
+    } catch (e) {
+      console.error('[Syndicate Inc] Failed to load save:', e);
+    }
   }, []);
+
+  // Auto-save every 60 seconds
+  useEffect(() => {
+    const saveInterval = setInterval(saveGame, 60000);
+    return () => clearInterval(saveInterval);
+  }, [cash, peakCash, ventures, staff, upgrades, stats, heat, selectedAvatar]);
 
   return (
     <div className="w-full h-full flex justify-center" style={{ backgroundColor: '#0a0a12' }}>
@@ -541,6 +758,7 @@ const GameSandbox: FC = () => {
           </div>
         </div>
 
+
         {/* MID SECTION: Racket List + Sidebar */}
         <div className="flex-1 flex overflow-hidden">
 
@@ -576,8 +794,10 @@ const GameSandbox: FC = () => {
               const { effectiveRevenue: futureRevenue } = getEffectiveStats(v.baseRevenue, v.baseTime, v.owned + buyCount, v.milestones);
               const revenueIncrease = futureRevenue - effectiveRevenue;
 
-              // LOCKING LOGIC: Temporarily disabled for sprite inspection
-              const isLocked = false; // index > 0 && ventures[index - 1].owned === 0;
+              // LOCKING LOGIC: 3-state system
+              const firstUnitCost = calculateCost(v.baseCost, 0);
+              const isLocked = v.id > 1 && cash < firstUnitCost && v.owned === 0; // Can't afford first unit (except venture 1)
+              const canRun = v.owned > 0; // Need at least 1 to run collections
 
               if (isLocked) {
                 return (
@@ -586,8 +806,8 @@ const GameSandbox: FC = () => {
                       🔒
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-bold text-gray-400">Locked</div>
-                      <div className="text-[10px] text-gray-500 font-mono">Buy previous tier first</div>
+                      <div className="text-sm font-bold text-gray-400">???</div>
+                      <div className="text-[10px] text-gray-500 font-mono">Need {formatMoney(firstUnitCost)} to unlock</div>
                     </div>
                   </div>
                 );
@@ -611,8 +831,9 @@ const GameSandbox: FC = () => {
                   <div className="flex gap-3">
                     {/* Left: Glossy Icon Button - Click to collect */}
                     <button
-                      onClick={() => manualTrigger(v.id)}
-                      className="shrink-0 flex flex-col items-center active:scale-95 transition-transform"
+                      onClick={() => canRun && manualTrigger(v.id)}
+                      disabled={!canRun}
+                      className={`shrink-0 flex flex-col items-center transition-transform ${canRun ? 'active:scale-95' : 'opacity-50 cursor-not-allowed'}`}
                     >
                       {(() => {
                         const containerSize = 52;
@@ -759,27 +980,242 @@ const GameSandbox: FC = () => {
               style={{ backgroundColor: CONSTANTS.THEME.ACCENT + '20', color: CONSTANTS.THEME.ACCENT }}>🏆</div>
           </div>
 
+
         </div>
 
-        {/* BOTTOM NAVIGATION BAR - BRIGHT */}
+        {/* BOTTOM NAVIGATION BAR */}
         <div className="shrink-0 h-14 flex items-center justify-around px-2 text-[9px] uppercase tracking-widest font-bold"
           style={{
             background: `linear-gradient(0deg, ${CONSTANTS.THEME.SURFACE} 0%, ${CONSTANTS.THEME.CARD} 100%)`,
             borderTop: '1px solid rgba(255,215,0,0.3)'
           }}>
-          <div className="flex flex-col items-center gap-1" style={{ color: CONSTANTS.THEME.PRIMARY }}>
+          <button onClick={() => setCurrentPage(currentPage === 'empire' ? 'main' : 'empire')}
+            className="flex flex-col items-center gap-1 transition-all"
+            style={{ color: currentPage === 'empire' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
             <span className="text-lg">🏰</span>
             <span>Empire</span>
-          </div>
-          <div className="flex flex-col items-center gap-1 text-white opacity-50">
-            <span className="text-lg">🧤</span>
-            <span>Upgrades</span>
-          </div>
-          <div className="flex flex-col items-center gap-1 text-white opacity-50">
+          </button>
+          <button onClick={() => setCurrentPage(currentPage === 'staff' ? 'main' : 'staff')}
+            className="flex flex-col items-center gap-1 transition-all"
+            style={{ color: currentPage === 'staff' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
             <span className="text-lg">👔</span>
             <span>Staff</span>
-          </div>
+          </button>
+          <button onClick={() => setCurrentPage(currentPage === 'upgrades' ? 'main' : 'upgrades')}
+            className="flex flex-col items-center gap-1 transition-all"
+            style={{ color: currentPage === 'upgrades' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
+            <span className="text-lg">🧤</span>
+            <span>Upgrades</span>
+          </button>
+          <button onClick={() => {
+            if (confirm('⚠️ Reset all game progress?\n\nThis will delete all ventures, upgrades, staff, and cash. This cannot be undone!')) {
+              localStorage.removeItem('syndicateInc_save');
+              window.location.reload();
+            }
+          }}
+            className="flex flex-col items-center gap-1 transition-all"
+            style={{ color: '#ff4444' }}>
+            <span className="text-lg">🗑️</span>
+            <span>Reset</span>
+          </button>
         </div>
+
+        {/* EMPIRE PAGE - Full Screen Overlay */}
+        {currentPage === 'empire' && (
+          <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
+            <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Empire</span>
+              <div className="w-6"></div>
+            </div>
+            <div className="flex border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+              <button onClick={() => setEmpireTab('ventures')} className="flex-1 py-2 text-sm font-bold"
+                style={{
+                  color: empireTab === 'ventures' ? CONSTANTS.THEME.PRIMARY : CONSTANTS.THEME.TEXT_MUTED,
+                  borderBottom: empireTab === 'ventures' ? `2px solid ${CONSTANTS.THEME.PRIMARY}` : '2px solid transparent'
+                }}>Ventures</button>
+              <button onClick={() => setEmpireTab('statistics')} className="flex-1 py-2 text-sm font-bold"
+                style={{
+                  color: empireTab === 'statistics' ? CONSTANTS.THEME.PRIMARY : CONSTANTS.THEME.TEXT_MUTED,
+                  borderBottom: empireTab === 'statistics' ? `2px solid ${CONSTANTS.THEME.PRIMARY}` : '2px solid transparent'
+                }}>Statistics</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 [&::-webkit-scrollbar]:hidden">
+              {empireTab === 'ventures' && (
+                <div className="grid grid-cols-3 gap-2">
+                  {ventures.map((v) => {
+                    const isUnlocked = v.owned > 0;
+                    const { nextMilestone } = getMilestoneInfo(v.owned, v.milestones);
+                    const scale = 50 / Math.max(v.sprite.w, v.sprite.h);
+                    return (
+                      <button key={v.id} onClick={() => isUnlocked && setSelectedVenture(v.id)} disabled={!isUnlocked}
+                        className="p-2 rounded-xl flex flex-col items-center gap-1"
+                        style={{
+                          backgroundColor: CONSTANTS.THEME.SURFACE, opacity: isUnlocked ? 1 : 0.5,
+                          border: `1px solid ${isUnlocked ? CONSTANTS.THEME.PRIMARY + '50' : 'rgba(255,255,255,0.1)'}`
+                        }}>
+                        <div className="w-[50px] h-[50px] flex items-center justify-center rounded-lg overflow-hidden"
+                          style={{ backgroundColor: 'rgba(0,0,0,0.3)', filter: isUnlocked ? 'none' : 'grayscale(100%)' }}>
+                          {isUnlocked ? <div style={{
+                            width: v.sprite.w * scale, height: v.sprite.h * scale,
+                            backgroundImage: 'url(/img/business-sprites.png)',
+                            backgroundPosition: `-${v.sprite.x * scale}px -${v.sprite.y * scale}px`,
+                            backgroundSize: `${560 * scale}px ${420 * scale}px`
+                          }} /> : <span className="text-2xl">🔒</span>}
+                        </div>
+                        <div className="text-[9px] font-bold text-white text-center truncate w-full">{v.name}</div>
+                        <div className="text-[8px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                          {isUnlocked ? `${v.owned}/${nextMilestone === Infinity ? v.mru : nextMilestone}` : 'Locked'}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {empireTab === 'statistics' && (
+                <div className="space-y-2">
+                  {[
+                    { label: 'Ventures Unlocked', value: `${ventures.filter(v => v.owned > 0).length}/12` },
+                    { label: 'Total Owned', value: ventures.reduce((a, v) => a + v.owned, 0).toLocaleString() },
+                    { label: 'Peak Cash', value: formatMoney(peakCash) },
+                    { label: 'Current Cash', value: formatMoney(cash) },
+                    {
+                      label: `Revenue/${revenueDisplayMode}`, value: formatMoney(revenueDisplayMode === 's' ? revenuePerSecond : revenueDisplayMode === 'm' ? revenuePerSecond * 60 : revenuePerSecond * 3600),
+                      onClick: () => setRevenueDisplayMode(m => m === 's' ? 'm' : m === 'm' ? 'h' : 's')
+                    },
+                    { label: 'Total Bribed', value: formatMoney(stats.totalBribed) },
+                    { label: 'Times Jailed', value: stats.timesJailed.toString() },
+                    { label: 'Time in Jail', value: `${Math.floor(stats.timeInJail / 60)}m` },
+                  ].map((stat, i) => (
+                    <button key={i} onClick={stat.onClick} className="w-full flex justify-between items-center p-3 rounded-xl"
+                      style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
+                      <span className="text-sm" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>{stat.label}</span>
+                      <span className="text-sm font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>{stat.value}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* STAFF PAGE - Full Screen Overlay */}
+        {currentPage === 'staff' && (
+          <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
+            <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Staff</span>
+              <div className="w-6"></div>
+            </div>
+            <div className="flex border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+              <button onClick={() => setStaffTab('hired')} className="flex-1 py-2 text-sm font-bold"
+                style={{
+                  color: staffTab === 'hired' ? CONSTANTS.THEME.PRIMARY : CONSTANTS.THEME.TEXT_MUTED,
+                  borderBottom: staffTab === 'hired' ? `2px solid ${CONSTANTS.THEME.PRIMARY}` : '2px solid transparent'
+                }}>Hired ({staff.filter(Boolean).length})</button>
+              <button onClick={() => setStaffTab('available')} className="flex-1 py-2 text-sm font-bold"
+                style={{
+                  color: staffTab === 'available' ? CONSTANTS.THEME.PRIMARY : CONSTANTS.THEME.TEXT_MUTED,
+                  borderBottom: staffTab === 'available' ? `2px solid ${CONSTANTS.THEME.PRIMARY}` : '2px solid transparent'
+                }}>Available ({staff.filter(s => !s).length})</button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden">
+              {STAFF_DATA.filter(s => staffTab === 'hired' ? staff[s.id - 1] : !staff[s.id - 1]).map(s => {
+                const venture = VENTURE_DATA.find(v => v.id === s.ventureId)!;
+                const canAfford = cash >= s.cost;
+                return (
+                  <div key={s.id} className="p-3 rounded-xl flex items-center gap-3" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center text-2xl"
+                      style={{ backgroundColor: CONSTANTS.THEME.PRIMARY + '20' }}>👤</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{s.name}</div>
+                      <div className="text-xs" style={{ color: CONSTANTS.THEME.ACCENT }}>{s.title}</div>
+                      <div className="text-[10px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>→ {venture.name}</div>
+                    </div>
+                    {staffTab === 'available' && (
+                      <button onClick={() => { if (canAfford) { setCash(c => c - s.cost); setStaff(p => { const n = [...p]; n[s.id - 1] = true; return n; }); } }}
+                        disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs"
+                        style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.SUCCESS}, #00cc88)`, color: '#000' }
+                          : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>
+                        <div>Hire</div><div className="text-[9px]">{formatMoney(s.cost)}</div>
+                      </button>
+                    )}
+                    {staffTab === 'hired' && <div className="px-3 py-2 rounded-lg text-xs font-bold"
+                      style={{ backgroundColor: CONSTANTS.THEME.SUCCESS + '20', color: CONSTANTS.THEME.SUCCESS }}>✓ Active</div>}
+                  </div>
+                );
+              })}
+              {staffTab === 'hired' && staff.filter(Boolean).length === 0 && (
+                <div className="text-center py-8" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                  <div className="text-3xl mb-2">👔</div><div>No staff hired yet</div><div className="text-xs mt-1">Check the Available tab</div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* UPGRADES PAGE - Full Screen Overlay */}
+        {currentPage === 'upgrades' && (
+          <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
+            <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Upgrades ({upgrades.filter(Boolean).length}/48)</span>
+              <div className="w-6"></div>
+            </div>
+            <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden">
+              {UPGRADE_SEQUENCE.map((upgradeId, seqIndex) => {
+                const upgrade = UPGRADE_DATA.find(u => u.id === upgradeId)!;
+                const isOwned = upgrades[upgrade.id - 1];
+                const prevOwned = seqIndex === 0 || upgrades[UPGRADE_SEQUENCE[seqIndex - 1] - 1];
+                const isLocked = !prevOwned && !isOwned;
+                const canAfford = cash >= upgrade.cost;
+                const venture = upgrade.ventureId ? VENTURE_DATA.find(v => v.id === upgrade.ventureId) : null;
+                const isGlobal = upgrade.ventureId === null;
+
+                const effectLabel = upgrade.effect.type === 'speed' ? `x${upgrade.effect.multiplier} Speed`
+                  : upgrade.effect.type === 'heat' ? `-${(1 - upgrade.effect.multiplier) * 100}% Heat`
+                    : `x${upgrade.effect.multiplier} Profit`;
+
+                return (
+                  <div key={upgrade.id} className={`p-3 rounded-xl flex items-center gap-3 ${isLocked ? 'opacity-40' : ''}`}
+                    style={{
+                      backgroundColor: isGlobal ? CONSTANTS.THEME.ACCENT + '15' : CONSTANTS.THEME.SURFACE,
+                      border: isGlobal ? `1px solid ${CONSTANTS.THEME.ACCENT}40` : '1px solid transparent'
+                    }}>
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center text-lg shrink-0"
+                      style={{ backgroundColor: isOwned ? CONSTANTS.THEME.SUCCESS + '30' : isGlobal ? CONSTANTS.THEME.ACCENT + '30' : CONSTANTS.THEME.PRIMARY + '20' }}>
+                      {isOwned ? '✓' : isLocked ? '🔒' : isGlobal ? '🌐' : '⬆️'}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-white truncate">{upgrade.name}</span>
+                        <span className="text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0"
+                          style={{
+                            backgroundColor: upgrade.effect.type === 'speed' ? CONSTANTS.THEME.ACCENT + '30' : CONSTANTS.THEME.PRIMARY + '30',
+                            color: upgrade.effect.type === 'speed' ? CONSTANTS.THEME.ACCENT : CONSTANTS.THEME.PRIMARY
+                          }}>{effectLabel}</span>
+                      </div>
+                      <div className="text-[10px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                        {isGlobal ? '🌐 All Ventures' : `→ ${venture?.name}`}
+                      </div>
+                      <div className="text-[9px] italic" style={{ color: 'rgba(255,255,255,0.4)' }}>"{upgrade.flavor}"</div>
+                    </div>
+                    {!isOwned && !isLocked && (
+                      <button onClick={() => { if (canAfford) { setCash(c => c - upgrade.cost); setUpgrades(p => { const n = [...p]; n[upgrade.id - 1] = true; return n; }); } }}
+                        disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs shrink-0"
+                        style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`, color: '#000' }
+                          : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>
+                        <div>Buy</div><div className="text-[9px]">{formatMoney(upgrade.cost)}</div>
+                      </button>
+                    )}
+                    {isOwned && <div className="px-3 py-2 rounded-lg text-xs font-bold shrink-0"
+                      style={{ backgroundColor: CONSTANTS.THEME.SUCCESS + '20', color: CONSTANTS.THEME.SUCCESS }}>Owned</div>}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* AVATAR MODAL */}
         {activeModal === 'avatar' && (
