@@ -63,15 +63,17 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
     const [isComplete, setIsComplete] = useState(false);
 
     useEffect(() => {
+        let isMounted = true;
         const totalAssets = PRELOAD_IMAGES.length + PRELOAD_AUDIO.length;
         let loadedAssets = 0;
 
         const updateProgress = () => {
+            if (!isMounted) return;
             loadedAssets++;
             const newProgress = Math.round((loadedAssets / totalAssets) * 100);
             setProgress(newProgress);
 
-            // Update message periodically
+            // Update message periodically (only for active effect)
             if (loadedAssets % 5 === 0) {
                 setMessage(LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)]);
             }
@@ -99,12 +101,15 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
 
         // Rotate messages while loading
         const messageInterval = setInterval(() => {
-            if (!isComplete) {
+            if (isMounted && !isComplete) {
                 setMessage(LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)]);
             }
         }, 2000);
 
-        return () => clearInterval(messageInterval);
+        return () => {
+            isMounted = false;
+            clearInterval(messageInterval);
+        };
     }, []);
 
     const handleStart = () => {
