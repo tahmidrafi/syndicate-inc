@@ -5,6 +5,26 @@ import Decimal from 'break_infinity.js';
 
 // ❌ DO NOT EDIT ANYTHING ABOVE THIS LINE
 
+// Module imports for development - will be inlined for contest submission
+import { VENTURE_DATA } from './data/ventures';
+import { UPGRADE_DATA, UPGRADE_SEQUENCE } from './data/upgrades';
+import { STAFF_DATA } from './data/staff';
+import { GLOBAL_MILESTONES } from './data/globalMilestones';
+import { CONSTANTS } from './constants';
+import {
+  ensureDecimal,
+  formatMoney,
+  getCurrentTitle,
+  calculateCost,
+  calculateBulkCost,
+  getMilestoneInfo,
+  getSelfRevenueMultiplier,
+  getEffectiveStats,
+  getUpgradeMultipliers,
+  getHeatMultiplier,
+  BuyModifier,
+} from './helpers';
+
 export const HomeView: FC = () => {
   return (
     <div className="flex min-h-screen flex-col bg-black text-white">
@@ -54,366 +74,20 @@ export const HomeView: FC = () => {
 // Keep the name `GameSandbox` and the `FC` type.
 
 // -----------------------------------------------------------------------------
-// TUNABLE CONSTANTS (Modify these to balance the game)
-// -----------------------------------------------------------------------------
-const CONSTANTS = {
-  THEME: {
-    PRIMARY: '#FFD700',      // Bright Gold
-    ACCENT: '#00FF88',       // Neon Green
-    BG: '#1a1a2e',           // Deep purple-blue
-    SURFACE: '#16213e',      // Rich navy
-    CARD: '#0f3460',         // Vibrant card blue
-    TEXT: '#ffffff',
-    TEXT_MUTED: '#a0a0a0',
-    DANGER: '#ff4757',       // Bright red
-    SUCCESS: '#00FF88',      // Neon green
-    WARNING: '#ffa502',      // Orange
-    GLOW: 'rgba(255,215,0,0.4)',
-  },
-  MATH: {
-    COST_BASE_MULTIPLIER: 1.15,
-    TICK_RATE_MS: 50,
-  },
-  HEAT: {
-    PER_PURCHASE: 0.001,           // +0.1% per unit purchased
-    PASSIVE_PER_MINUTE: 0.0001,    // +0.01%/min per active venture type
-    DECAY_RATE: 0.001,             // -0.1%/min natural decay when idle
-    REDUCTION_COST_MULT: 60,       // Fee = revenue/s × 60 to reduce 10%
-    CAUGHT_CHECK_INTERVAL_SEC: 60, // Check every 60 seconds
-    CAUGHT_THRESHOLD: 0.7,         // 70% = danger zone
-    CAUGHT_SENSITIVITY: 0.5,       // At 100% heat → 15% chance per check
-    BRIBE_COST_MULT: 600,          // Bribe = revenue/s × 600
-    FINE_COST_MULT: 300,           // Fine = revenue/s × 300
-    BRIBE_HEAT_RESET: 0.5,         // After bribe, heat → 50%
-  },
-  TITLES: [
-    { name: 'Street Rat', cashThreshold: 0, jailMinutes: 10 },
-    { name: 'Errand Boy', cashThreshold: 1e3, jailMinutes: 15 },
-    { name: 'Associate', cashThreshold: 1e6, jailMinutes: 20 },
-    { name: 'Made Man', cashThreshold: 1e9, jailMinutes: 30 },
-    { name: 'Capo', cashThreshold: 1e12, jailMinutes: 60 },
-    { name: 'Underboss', cashThreshold: 1e15, jailMinutes: 120 },
-    { name: 'Consigliere', cashThreshold: 1e18, jailMinutes: 240 },
-    { name: 'Don', cashThreshold: 1e21, jailMinutes: 360 },
-    { name: 'Godfather', cashThreshold: 1e24, jailMinutes: 480 },
-    { name: 'Phantom King', cashThreshold: 1e27, jailMinutes: 720 },
-    { name: 'Shadow Sovereign', cashThreshold: 1e30, jailMinutes: 1080 },
-    { name: 'The All-Father', cashThreshold: 1e33, jailMinutes: 1440 },
-  ],
-  // BigNum suffixes for display
-  SUFFIXES: ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'],
-  // Avatar sprite coordinates (4x3 grid in /img/avatar-sprites.png)
-  AVATARS: [
-    { x: 15, y: 12, w: 123, h: 127 },
-    { x: 152, y: 16, w: 121, h: 124 },
-    { x: 287, y: 9, w: 130, h: 132 },
-    { x: 425, y: 11, w: 121, h: 131 },
-    { x: 8, y: 159, w: 131, h: 138 },
-    { x: 153, y: 160, w: 126, h: 133 },
-    { x: 289, y: 156, w: 128, h: 139 },
-    { x: 425, y: 157, w: 121, h: 135 },
-    { x: 11, y: 320, w: 125, h: 138 },
-    { x: 153, y: 314, w: 121, h: 143 },
-    { x: 287, y: 311, w: 126, h: 145 },
-    { x: 425, y: 316, w: 118, h: 137 },
-  ],
-  // Prosperity icon coordinates (4x3 grid in /img/prosperity-sprites.png)
-  PROSPERITY_ICONS: [
-    { x: 11, y: 19, w: 118, h: 100 },
-    { x: 150, y: 10, w: 123, h: 111 },
-    { x: 287, y: 12, w: 130, h: 108 },
-    { x: 429, y: 8, w: 125, h: 113 },
-    { x: 11, y: 172, w: 124, h: 100 },
-    { x: 157, y: 161, w: 114, h: 109 },
-    { x: 287, y: 162, w: 126, h: 110 },
-    { x: 432, y: 166, w: 117, h: 108 },
-    { x: 13, y: 323, w: 116, h: 105 },
-    { x: 149, y: 316, w: 127, h: 116 },
-    { x: 289, y: 314, w: 126, h: 117 },
-    { x: 431, y: 326, w: 118, h: 102 },
-  ],
-  // Debug settings (set to false for production)
-  DEBUG: {
-    HEAT_PER_SECOND: 0.02,  // 2% heat increase per second for testing
-    ENABLED: false,         // Toggle debug mode - DISABLED for production
-  },
-  INITIAL_STATE: {
-    CASH: 5,              // Start with $5 - just enough to buy first venture
-    HEAT: 0,
-    PEAK_CASH: 5,
-  }
-};
-
-// -----------------------------------------------------------------------------
-// DATA DEFINITIONS (Ventures & Upgrades)
-// -----------------------------------------------------------------------------
-interface VentureDef {
-  id: number;
-  name: string;
-  baseCost: number;
-  baseRevenue: number;
-  baseTime: number; // ms
-  sprite: { x: number; y: number; w: number; h: number };
-  mru: number; // Max Required Units
-  milestones: number[]; // Milestone thresholds
-}
-
-// Sprite sheet: /img/business-sprites.png (4 cols x 3 rows)
-const VENTURE_DATA: VentureDef[] = [
-  { id: 1, name: "Expired Food", baseCost: 4, baseRevenue: 1, baseTime: 1000, sprite: { x: 9, y: 3, w: 127, h: 131 }, mru: 1000, milestones: [10, 25, 50, 100, 200, 400, 700, 1000] },
-  { id: 2, name: "Replica Goods", baseCost: 60, baseRevenue: 20, baseTime: 3000, sprite: { x: 158, y: 5, w: 123, h: 121 }, mru: 1000, milestones: [10, 25, 50, 100, 200, 400, 700, 1000] },
-  { id: 3, name: "The Green Room", baseCost: 720, baseRevenue: 90, baseTime: 6000, sprite: { x: 299, y: 3, w: 113, h: 127 }, mru: 1000, milestones: [10, 25, 50, 100, 200, 400, 700, 1000] },
-  { id: 4, name: "Protection Racket", baseCost: 8640, baseRevenue: 432, baseTime: 12000, sprite: { x: 432, y: 8, w: 123, h: 105 }, mru: 600, milestones: [6, 15, 30, 60, 120, 240, 420, 600] },
-  { id: 5, name: "The Snowline", baseCost: 103680, baseRevenue: 2100, baseTime: 24000, sprite: { x: 0, y: 160, w: 148, h: 104 }, mru: 600, milestones: [6, 15, 30, 60, 120, 240, 420, 600] },
-  { id: 6, name: "Hardware Export", baseCost: 1244160, baseRevenue: 15000, baseTime: 48000, sprite: { x: 158, y: 146, w: 131, h: 123 }, mru: 600, milestones: [6, 15, 30, 60, 120, 240, 420, 600] },
-  { id: 7, name: "The Neon Den", baseCost: 14929920, baseRevenue: 90000, baseTime: 60000, sprite: { x: 300, y: 154, w: 126, h: 115 }, mru: 400, milestones: [4, 10, 20, 40, 80, 160, 280, 400] },
-  { id: 8, name: "The Wash & Fold", baseCost: 179159040, baseRevenue: 540000, baseTime: 72000, sprite: { x: 444, y: 151, w: 113, h: 119 }, mru: 400, milestones: [4, 10, 20, 40, 80, 160, 280, 400] },
-  { id: 9, name: "Pyramid Scheme", baseCost: 2149908480, baseRevenue: 3240000, baseTime: 90000, sprite: { x: 3, y: 288, w: 143, h: 126 }, mru: 400, milestones: [4, 10, 20, 40, 80, 160, 280, 400] },
-  { id: 10, name: "Crypto Rug", baseCost: 25798901760, baseRevenue: 19440000, baseTime: 120000, sprite: { x: 160, y: 289, w: 122, h: 116 }, mru: 250, milestones: [2, 6, 12, 25, 50, 100, 175, 250] },
-  { id: 11, name: "City Hall Lobby", baseCost: 309586821120, baseRevenue: 116640000, baseTime: 180000, sprite: { x: 300, y: 290, w: 124, h: 126 }, mru: 250, milestones: [2, 6, 12, 25, 50, 100, 175, 250] },
-  { id: 12, name: "Shadow Government", baseCost: 3715041853440, baseRevenue: 700000000, baseTime: 300000, sprite: { x: 429, y: 286, w: 127, h: 105 }, mru: 250, milestones: [2, 6, 12, 25, 50, 100, 175, 250] },
-];
-
-// Staff data - one per venture (auto-collectors when hired)
-interface StaffDef {
-  id: number;
-  ventureId: number;
-  name: string;
-  title: string;
-  cost: number;
-}
-
-const STAFF_DATA: StaffDef[] = [
-  { id: 1, ventureId: 1, name: 'Mickey "One-Eye" Russo', title: 'Street Thug', cost: 1000 },
-  { id: 2, ventureId: 2, name: 'Fingers Malone', title: 'Hustler', cost: 10000 },
-  { id: 3, ventureId: 3, name: 'Smokey Davis', title: 'Pusher', cost: 100000 },
-  { id: 4, ventureId: 4, name: 'Jackie "The Shark" Lao', title: 'Bookie', cost: 1000000 },
-  { id: 5, ventureId: 5, name: 'Slick Eddie Valentine', title: 'Runner', cost: 10000000 },
-  { id: 6, ventureId: 6, name: 'Nina Volkov', title: 'Smuggler', cost: 100000000 },
-  { id: 7, ventureId: 7, name: 'Frankie "Dice" Moretti', title: 'Pit Boss', cost: 1000000000 },
-  { id: 8, ventureId: 8, name: 'Victor "The Collector" Crane', title: 'Cleaner', cost: 10000000000 },
-  { id: 9, ventureId: 9, name: 'Dr. Bernard Phillips', title: 'Recruiter', cost: 100000000000 },
-  { id: 10, ventureId: 10, name: 'Alexandra Sterling-Moore', title: 'Analyst', cost: 1000000000000 },
-  { id: 11, ventureId: 11, name: 'William Crawford III', title: 'Lobbyist', cost: 10000000000000 },
-  { id: 12, ventureId: 12, name: 'Maximilian von Richter', title: 'Puppeteer', cost: 100000000000000 },
-];
-
-// Upgrade data - 36 venture-specific + 12 global
-interface UpgradeDef {
-  id: number;
-  ventureId: number | null; // null = global upgrade
-  name: string;
-  cost: number;
-  effect: { type: 'profit' | 'speed' | 'heat'; multiplier: number };
-  flavor: string;
-}
-
-// Sequence order for unlocking (index = unlock order)
-const UPGRADE_SEQUENCE = [
-  // Tier 1
-  1, 2, 3, 4, 37, 5, 6, 7, 8, 38, 9, 10, 11, 12, 39,
-  // Tier 2  
-  13, 14, 15, 16, 40, 17, 18, 19, 20, 41, 21, 22, 23, 24, 42,
-  // Tier 3
-  25, 26, 27, 28, 43, 29, 30, 31, 32, 44, 33, 34, 35, 36, 45,
-  // Final globals
-  46, 47, 48
-];
-
-const UPGRADE_DATA: UpgradeDef[] = [
-  // V1: Expired Food
-  { id: 1, ventureId: 1, name: 'New Expiration Labels', cost: 250, effect: { type: 'profit', multiplier: 3 }, flavor: 'Sticky and misleading.' },
-  { id: 13, ventureId: 1, name: 'School Lunch Contract', cost: 5000, effect: { type: 'profit', multiplier: 4 }, flavor: "They won't notice." },
-  { id: 25, ventureId: 1, name: 'Dumpster Diving Team', cost: 50000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Fresh from the bin.' },
-  // V2: Replica Goods
-  { id: 2, ventureId: 2, name: 'Better Glue', cost: 3000, effect: { type: 'profit', multiplier: 3 }, flavor: 'It holds... mostly.' },
-  { id: 14, ventureId: 2, name: 'Fake Certificates', cost: 12000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Genuine Italian leather.' },
-  { id: 26, ventureId: 2, name: 'Canal Street Stall', cost: 150000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Prime location.' },
-  // V3: The Green Room
-  { id: 3, ventureId: 3, name: 'UV Lights', cost: 50000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Grow faster.' },
-  { id: 15, ventureId: 3, name: 'Hydroponics System', cost: 200000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Water cooled.' },
-  { id: 27, ventureId: 3, name: 'Discreet Packaging', cost: 1000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Pizza delivery style.' },
-  // V4: Protection Racket
-  { id: 4, ventureId: 4, name: 'Baseball Bats', cost: 250000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Wooden persuasion.' },
-  { id: 16, ventureId: 4, name: 'Local Police Bribe', cost: 1000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Look the other way.' },
-  { id: 28, ventureId: 4, name: 'Insurance Policy', cost: 5000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Faster collections.' },
-  // V5: The Snowline
-  { id: 5, ventureId: 5, name: 'Cutting Agents', cost: 5000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Stretch the product.' },
-  { id: 17, ventureId: 5, name: 'Fast Boats', cost: 25000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Import logistics.' },
-  { id: 29, ventureId: 5, name: 'Private Airstrip', cost: 100000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Flying high.' },
-  // V6: Hardware Export
-  { id: 6, ventureId: 6, name: 'Shipping Containers', cost: 50000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Lost at sea.' },
-  { id: 18, ventureId: 6, name: 'Customs Override', cost: 250000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Green lane.' },
-  { id: 30, ventureId: 6, name: 'Conflict Zone Demand', cost: 1000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Selling to both sides.' },
-  // V7: The Neon Den
-  { id: 7, ventureId: 7, name: 'Weighted Dice', cost: 500000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Luck favors the house.' },
-  { id: 19, ventureId: 7, name: 'Card Counting AI', cost: 2000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Beat the players.' },
-  { id: 31, ventureId: 7, name: 'VIP Whale Program', cost: 10000000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Champagne and regret.' },
-  // V8: The Wash & Fold
-  { id: 8, ventureId: 8, name: 'Extra Spin Cycle', cost: 2000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Squeaky clean cash.' },
-  { id: 20, ventureId: 8, name: 'Shell Company Network', cost: 10000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Layers of legitimacy.' },
-  { id: 32, ventureId: 8, name: 'Offshore Accounts', cost: 50000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Instant transfers.' },
-  // V9: Talent Agency
-  { id: 9, ventureId: 9, name: 'Velvet Rope Access', cost: 25000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Exclusive clientele.' },
-  { id: 21, ventureId: 9, name: 'NDAs & Lawyers', cost: 100000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Quick settlements.' },
-  { id: 33, ventureId: 9, name: 'Celebrity Blackmail', cost: 500000000000, effect: { type: 'profit', multiplier: 4 }, flavor: 'Everyone has secrets.' },
-  // V10: Crypto Rug
-  { id: 10, ventureId: 10, name: 'Discord Shills', cost: 200000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'To the moon! 🚀' },
-  { id: 22, ventureId: 10, name: 'Influencer Pump', cost: 1000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Viral marketing.' },
-  { id: 34, ventureId: 10, name: 'Exit Liquidity', cost: 5000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Thanks for playing.' },
-  // V11: City Hall Lobby
-  { id: 11, ventureId: 11, name: 'Campaign Donations', cost: 2000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Democracy in action.' },
-  { id: 23, ventureId: 11, name: 'Zoning Favors', cost: 10000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Fast permits.' },
-  { id: 35, ventureId: 11, name: 'No-Bid Contracts', cost: 50000000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'Public-private partnership.' },
-  // V12: Shadow Government
-  { id: 12, ventureId: 12, name: 'Puppet Politicians', cost: 50000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Dancing on strings.' },
-  { id: 24, ventureId: 12, name: 'Media Monopoly', cost: 250000000000000, effect: { type: 'speed', multiplier: 2 }, flavor: 'Control the cycle.' },
-  { id: 36, ventureId: 12, name: 'World Bank Access', cost: 1000000000000000, effect: { type: 'profit', multiplier: 5 }, flavor: 'The final lever.' },
-  // Global Upgrades (ventureId: null)
-  { id: 37, ventureId: null, name: 'Burner Phones', cost: 10000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Untraceable comms.' },
-  { id: 38, ventureId: null, name: 'Getaway Van', cost: 500000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Quick exits.' },
-  { id: 39, ventureId: null, name: 'Crooked Accountant', cost: 10000000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Creative numbers.' },
-  { id: 40, ventureId: null, name: 'Safe House Network', cost: 50000000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Hideouts everywhere.' },
-  { id: 41, ventureId: null, name: 'Police Scanner', cost: 500000000, effect: { type: 'profit', multiplier: 1.5 }, flavor: 'Stay one step ahead.' },
-  { id: 42, ventureId: null, name: 'Senator on Payroll', cost: 5000000000, effect: { type: 'speed', multiplier: 1.25 }, flavor: 'Expedited approvals.' },
-  { id: 43, ventureId: null, name: 'International Syndicate', cost: 50000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Global reach.' },
-  { id: 44, ventureId: null, name: 'Private Army', cost: 500000000000, effect: { type: 'speed', multiplier: 1.5 }, flavor: 'Muscle for hire.' },
-  { id: 45, ventureId: null, name: 'Intelligence Agency Mole', cost: 5000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Eyes everywhere.' },
-  { id: 46, ventureId: null, name: 'Swiss Vault', cost: 50000000000000, effect: { type: 'profit', multiplier: 2 }, flavor: 'Untouchable reserves.' },
-  { id: 47, ventureId: null, name: 'New Identity', cost: 200000000000000, effect: { type: 'heat', multiplier: 0.5 }, flavor: 'Disappearing act.' },
-  { id: 48, ventureId: null, name: 'Puppet Master', cost: 1000000000000000, effect: { type: 'profit', multiplier: 3 }, flavor: 'Pull all strings.' },
-];
-
-
-// HELPER FUNCTIONS
-// -----------------------------------------------------------------------------
-const formatMoney = (amount: number | Decimal): string => {
-  const num = amount instanceof Decimal ? amount.toNumber() : amount;
-  if (num < 1000) return `$${num.toFixed(0)}`;
-
-  // Find appropriate suffix
-  let tier = 0;
-  let scaled = num;
-  while (scaled >= 1000 && tier < CONSTANTS.SUFFIXES.length - 1) {
-    scaled /= 1000;
-    tier++;
-  }
-
-  return `$${scaled.toFixed(2)}${CONSTANTS.SUFFIXES[tier]}`;
-};
-
-// Get current title based on peak cash
-const getCurrentTitle = (peakCash: number) => {
-  let title = CONSTANTS.TITLES[0];
-  for (const t of CONSTANTS.TITLES) {
-    if (peakCash >= t.cashThreshold) title = t;
-    else break;
-  }
-  return title;
-};
-
-const calculateCost = (baseCost: number, owned: number) => {
-  return baseCost * Math.pow(CONSTANTS.MATH.COST_BASE_MULTIPLIER, owned);
-};
-
-// Calculate cumulative cost for buying N units starting at current owned
-const calculateBulkCost = (baseCost: number, currentOwned: number, count: number) => {
-  let total = 0;
-  for (let i = 0; i < count; i++) {
-    total += calculateCost(baseCost, currentOwned + i);
-  }
-  return total;
-};
-
-// Get milestone info for a venture
-const getMilestoneInfo = (owned: number, milestones: number[]) => {
-  let milestonesReached = 0;
-  let nextMilestone = milestones[0] || Infinity;
-
-  for (let i = 0; i < milestones.length; i++) {
-    if (owned >= milestones[i]) {
-      milestonesReached = i + 1;
-      nextMilestone = milestones[i + 1] || Infinity;
-    } else {
-      nextMilestone = milestones[i];
-      break;
-    }
-  }
-
-  return { milestonesReached, nextMilestone };
-};
-
-// Calculate effective time and revenue based on milestones
-// Every milestone: 2x speed (time halves)
-// Every 4th milestone: 2x revenue instead (time unchanged)
-const getEffectiveStats = (baseRevenue: number, baseTime: number, owned: number, milestones: number[]) => {
-  const { milestonesReached } = getMilestoneInfo(owned, milestones);
-
-  let speedMultiplier = 1;
-  let revenueMultiplier = 1;
-
-  for (let i = 0; i < milestonesReached; i++) {
-    if ((i + 1) % 4 === 0) {
-      // Every 4th milestone: revenue boost
-      revenueMultiplier *= 2;
-    } else {
-      // Other milestones: speed boost
-      speedMultiplier *= 2;
-    }
-  }
-
-  const effectiveTime = baseTime / speedMultiplier;
-  const effectiveRevenue = baseRevenue * Math.max(1, owned) * revenueMultiplier;
-
-  return { effectiveTime, effectiveRevenue, speedMultiplier, revenueMultiplier };
-};
-
-// Buy modifier types
-type BuyModifier = 'x1' | 'x10' | 'x50' | 'xMax' | 'xNext';
-
-// Get upgrade multipliers for a specific venture
-const getUpgradeMultipliers = (ventureId: number, upgrades: boolean[]) => {
-  let profitMult = 1;
-  let speedMult = 1;
-
-  // Venture-specific upgrades
-  UPGRADE_DATA.filter(u => u.ventureId === ventureId && upgrades[u.id - 1])
-    .forEach(u => {
-      if (u.effect.type === 'profit') profitMult *= u.effect.multiplier;
-      if (u.effect.type === 'speed') speedMult *= u.effect.multiplier;
-    });
-
-  // Global upgrades (ventureId === null)
-  UPGRADE_DATA.filter(u => u.ventureId === null && upgrades[u.id - 1])
-    .forEach(u => {
-      if (u.effect.type === 'profit') profitMult *= u.effect.multiplier;
-      if (u.effect.type === 'speed') speedMult *= u.effect.multiplier;
-    });
-
-  return { profitMult, speedMult };
-};
-
-// Get heat multiplier from upgrades (New Identity upgrade)
-const getHeatMultiplier = (upgrades: boolean[]) => {
-  const hasNewIdentity = upgrades[46]; // Upgrade id=47 (0-indexed = 46)
-  return hasNewIdentity ? 0.5 : 1;
-};
-
-// -----------------------------------------------------------------------------
 // GAME COMPONENT
 // -----------------------------------------------------------------------------
 import { useEffect, useRef } from 'react';
 
 const GameSandbox: FC = () => {
   // Core Game State
-  const [cash, setCash] = useState(CONSTANTS.INITIAL_STATE.CASH);
+  const [cash, setCash] = useState<Decimal>(new Decimal(CONSTANTS.INITIAL_STATE.CASH));
   const [ventures, setVentures] = useState(
     VENTURE_DATA.map(v => ({ ...v, owned: 0, progress: 0, timer: 0 }))
   );
 
   // Heat & Jail State
   const [heat, setHeat] = useState(CONSTANTS.INITIAL_STATE.HEAT);
-  const [peakCash, setPeakCash] = useState(CONSTANTS.INITIAL_STATE.PEAK_CASH);
+  const [peakCash, setPeakCash] = useState<Decimal>(new Decimal(CONSTANTS.INITIAL_STATE.PEAK_CASH));
   const [isJailed, setIsJailed] = useState(false);
   const [jailEndTime, setJailEndTime] = useState<number | null>(null);
 
@@ -437,29 +111,58 @@ const GameSandbox: FC = () => {
   const [staff, setStaff] = useState<boolean[]>(Array(12).fill(false));
 
   // Statistics tracking
-  const [stats, setStats] = useState({ totalBribed: 0, timesJailed: 0, timeInJail: 0 });
+  const [stats, setStats] = useState({ totalBribed: new Decimal(0), timesJailed: 0, timeInJail: 0 });
   const [revenueDisplayMode, setRevenueDisplayMode] = useState<'s' | 'm' | 'h'>('s');
 
   // Upgrades (true = purchased)
   const [upgrades, setUpgrades] = useState<boolean[]>(Array(48).fill(false));
 
+  // Milestone modal: which milestone is tapped to show benefit
+  const [tappedMilestone, setTappedMilestone] = useState<number | null>(null);
+
+  // Global milestones modal
+  const [showGlobalMilestones, setShowGlobalMilestones] = useState(false);
+  const [tappedGlobalMilestone, setTappedGlobalMilestone] = useState<number | null>(null);
+
+  // Toast for save confirmation
+  const [saveToast, setSaveToast] = useState(false);
+
+  // Debug mode (toggle with 'D' key)
+  const [showDebug, setShowDebug] = useState(false);
+
+  // Keyboard listener for debug toggle
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'd' || e.key === 'D') setShowDebug(prev => !prev);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
   // Derived state
   const currentTitle = getCurrentTitle(peakCash);
-  const revenuePerSecond = ventures.reduce(
-    (acc, v) => acc + (v.timer > 0 ? (v.baseRevenue * v.owned) / (v.baseTime / 1000) : 0), 0
-  );
+  // Calculate true potential rev/s from all owned ventures (with upgrades + milestones)
+  const revenuePerSecond = ventures.reduce((acc, v) => {
+    if (v.owned === 0) return acc;
+    const { revenueMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
+    const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.id, v.baseRevenue, v.baseTime, v.owned, ventures);
+    const finalTime = effectiveTime / speedMult.toNumber();
+    const finalRevenue = effectiveRevenue.mul(revenueMult);
+    return acc.add(finalRevenue.div(finalTime / 1000));
+  }, new Decimal(0));
   const jailTimeRemaining = jailEndTime ? Math.max(0, jailEndTime - Date.now()) : 0;
 
-  // Helpers
-  const canAfford = (cost: number) => cash >= cost;
+  // Helpers (use ensureDecimal to handle HMR losing prototypes)
+  const safeCash = ensureDecimal(cash);
+  const canAfford = (cost: Decimal | number) => safeCash.gte(cost);
 
   // Actions
   const buyVenture = (id: number) => {
     setVentures(prev => prev.map(v => {
       if (v.id !== id) return v;
-      const cost = calculateCost(v.baseCost, v.owned);
-      if (cash >= cost) {
-        setCash(c => c - cost);
+      const cost = calculateCost(v.baseCost, v.owned, v.costMultiplier);
+      if (safeCash.gte(cost)) {
+        setCash(c => ensureDecimal(c).sub(cost));
         // Increase heat on purchase
         setHeat(h => Math.min(1, h + CONSTANTS.HEAT.PER_PURCHASE));
         return { ...v, owned: v.owned + 1 };
@@ -477,18 +180,18 @@ const GameSandbox: FC = () => {
 
   // Heat reduction (costs 60x revenue/s to reduce 10%)
   const reduceHeat = () => {
-    const cost = revenuePerSecond * CONSTANTS.HEAT.REDUCTION_COST_MULT;
-    if (cash >= cost && heat > 0) {
-      setCash(c => c - cost);
+    const cost = revenuePerSecond.mul(CONSTANTS.HEAT.REDUCTION_COST_MULT);
+    if (safeCash.gte(cost) && heat > 0) {
+      setCash(c => ensureDecimal(c).sub(cost));
       setHeat(h => Math.max(0, h - 0.1));
     }
   };
 
   // Bribe handler (costs 600x revenue/s, resets heat to 50%)
   const payBribe = () => {
-    const bribeCost = revenuePerSecond * CONSTANTS.HEAT.BRIBE_COST_MULT;
-    if (cash >= bribeCost) {
-      setCash(c => c - bribeCost);
+    const bribeCost = revenuePerSecond.mul(CONSTANTS.HEAT.BRIBE_COST_MULT);
+    if (safeCash.gte(bribeCost)) {
+      setCash(c => ensureDecimal(c).sub(bribeCost));
       setHeat(CONSTANTS.HEAT.BRIBE_HEAT_RESET);
       setShowCaughtModal(false);
     } else {
@@ -499,9 +202,9 @@ const GameSandbox: FC = () => {
 
   // Decline bribe - pay fine or go to jail
   const declineBribe = () => {
-    const fineCost = revenuePerSecond * CONSTANTS.HEAT.FINE_COST_MULT;
-    if (cash >= fineCost) {
-      setCash(c => c - fineCost);
+    const fineCost = revenuePerSecond.mul(CONSTANTS.HEAT.FINE_COST_MULT);
+    if (safeCash.gte(fineCost)) {
+      setCash(c => ensureDecimal(c).sub(fineCost));
       sendToJail(1);
     } else {
       // Can't pay fine - longer jail time
@@ -564,16 +267,16 @@ const GameSandbox: FC = () => {
   useEffect(() => {
     const interval = setInterval(() => {
       setVentures(prev => {
-        let earned = 0;
+        let earned = new Decimal(0);
         const nextVentures = prev.map(v => {
           let newTimer = v.timer;
           const hasStaff = staff[v.id - 1]; // Staff auto-runs this venture
 
           // Get upgrade multipliers for this venture
-          const { profitMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
-          const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.baseRevenue, v.baseTime, v.owned, v.milestones);
-          const finalTime = effectiveTime / speedMult;
-          const finalRevenue = effectiveRevenue * profitMult;
+          const { revenueMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
+          const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.id, v.baseRevenue, v.baseTime, v.owned, prev);
+          const finalTime = effectiveTime / speedMult.toNumber();
+          const finalRevenue = effectiveRevenue.mul(revenueMult);
 
           // Auto-start for staffed ventures
           if (hasStaff && v.owned > 0 && newTimer === 0) {
@@ -585,7 +288,7 @@ const GameSandbox: FC = () => {
             newTimer += CONSTANTS.MATH.TICK_RATE_MS;
             if (newTimer >= finalTime) {
               // Cycle Complete
-              earned += finalRevenue;
+              earned = earned.add(finalRevenue);
               newTimer = hasStaff ? 0.1 : 0; // Auto-restart if staffed
             }
           }
@@ -593,10 +296,11 @@ const GameSandbox: FC = () => {
           return { ...v, timer: newTimer, progress: Math.min(100, (newTimer / finalTime) * 100) };
         });
 
-        if (earned > 0) {
+        if (earned.gt(0)) {
           setCash(c => {
-            const newCash = c + earned;
-            setPeakCash(peak => Math.max(peak, newCash));
+            const safeC = ensureDecimal(c);
+            const newCash = safeC.add(earned);
+            setPeakCash(peak => Decimal.max(ensureDecimal(peak), newCash));
             return newCash;
           });
         }
@@ -653,13 +357,50 @@ const GameSandbox: FC = () => {
 
   // Auto-save every 60 seconds
   useEffect(() => {
-    const saveInterval = setInterval(saveGame, 60000);
+    const saveInterval = setInterval(saveGame, 60_000);
     return () => clearInterval(saveInterval);
   }, [cash, peakCash, ventures, staff, upgrades, stats, heat, selectedAvatar]);
 
   return (
     <div className="w-full h-full flex justify-center" style={{ backgroundColor: '#0a0a12' }}>
       <div className="w-[400px] h-full flex flex-col font-sans relative" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
+
+        {/* DEBUG OVERLAY - Press 'D' to toggle */}
+        {showDebug && (
+          <div className="absolute inset-0 z-[100] pointer-events-none p-2" style={{ backgroundColor: 'rgba(0,0,0,0.7)' }}>
+            <div className="text-[10px] font-mono text-green-400 space-y-1">
+              <div className="font-bold text-yellow-400 mb-2">DEBUG MODE (Press D to close)</div>
+              <div className="font-bold">Cycle Durations:</div>
+              {ventures.map(v => {
+                const { revenueMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
+                const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.id, v.baseRevenue, v.baseTime, v.owned, ventures);
+                const finalTime = effectiveTime / speedMult.toNumber();
+                const finalRevenue = effectiveRevenue.mul(revenueMult);
+                const hasStaff = staff[v.id - 1];
+                return (
+                  <div key={v.id} className="flex gap-2">
+                    <span className="text-white w-24 truncate">{v.name}</span>
+                    <span className="text-cyan-300">{(finalTime / 1000).toFixed(2)}s</span>
+                    <span className="text-green-300">{formatMoney(finalRevenue)}</span>
+                    <span className="text-yellow-300">x{v.owned}</span>
+                    {hasStaff && <span className="text-purple-300">👔</span>}
+                  </div>
+                );
+              })}
+              <div className="mt-2 font-bold">Multipliers:</div>
+              <div>Global Revenue: x{UPGRADE_DATA.filter(u => u.ventureId === null && u.effect.type === 'revenue' && upgrades[u.id - 1]).reduce((acc, u) => acc.mul(u.effect.multiplier), new Decimal(1)).toString()}</div>
+              <div>Global Speed: x{UPGRADE_DATA.filter(u => u.ventureId === null && u.effect.type === 'speed' && upgrades[u.id - 1]).reduce((acc, u) => acc.mul(u.effect.multiplier), new Decimal(1)).toString()}</div>
+            </div>
+          </div>
+        )}
+
+        {/* Save Toast Notification */}
+        {saveToast && (
+          <div className="absolute top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-lg text-sm font-bold animate-bounce"
+            style={{ backgroundColor: CONSTANTS.THEME.SUCCESS, color: '#000' }}>
+            💾 Game Saved!
+          </div>
+        )}
 
         {/* TOP BAR */}
         <div className="shrink-0 px-3 py-2" style={{ background: 'linear-gradient(180deg, #2d1f5e 0%, transparent 100%)' }}>
@@ -678,7 +419,7 @@ const GameSandbox: FC = () => {
                       height: avatarSprite.h * scale,
                       backgroundImage: 'url(/img/avatar-sprites.png)',
                       backgroundPosition: `-${avatarSprite.x * scale}px -${avatarSprite.y * scale}px`,
-                      backgroundSize: `${560 * scale}px ${480 * scale}px`,
+                      backgroundSize: `${560 * scale}px ${477 * scale}px`,
                     }} />
                   </div>
                   <span className="text-[8px] mt-0.5 font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>
@@ -767,7 +508,10 @@ const GameSandbox: FC = () => {
             {ventures.map((v, index) => {
               // Calculate milestone and effective stats
               const { milestonesReached, nextMilestone } = getMilestoneInfo(v.owned, v.milestones);
-              const { effectiveTime, effectiveRevenue } = getEffectiveStats(v.baseRevenue, v.baseTime, v.owned, v.milestones);
+              const { revenueMult, speedMult } = getUpgradeMultipliers(v.id, upgrades);
+              const { effectiveTime: baseEffectiveTime, effectiveRevenue: baseEffectiveRevenue } = getEffectiveStats(v.id, v.baseRevenue, v.baseTime, v.owned, ventures);
+              const effectiveTime = baseEffectiveTime / speedMult.toNumber();
+              const effectiveRevenue = baseEffectiveRevenue.mul(revenueMult);
 
               // Calculate buy amounts based on modifier
               let buyCount = 1;
@@ -776,9 +520,9 @@ const GameSandbox: FC = () => {
               else if (buyModifier === 'xMax') {
                 // Calculate max affordable
                 let maxCount = 0;
-                let testCost = 0;
-                while (testCost + calculateCost(v.baseCost, v.owned + maxCount) <= cash) {
-                  testCost += calculateCost(v.baseCost, v.owned + maxCount);
+                let testCost = new Decimal(0);
+                while (safeCash.gte(testCost.add(calculateCost(v.baseCost, v.owned + maxCount, v.costMultiplier)))) {
+                  testCost = testCost.add(calculateCost(v.baseCost, v.owned + maxCount, v.costMultiplier));
                   maxCount++;
                   if (maxCount > 1000) break; // Safety cap
                 }
@@ -787,23 +531,39 @@ const GameSandbox: FC = () => {
                 buyCount = Math.max(1, nextMilestone - v.owned);
               }
 
-              const bulkCost = calculateBulkCost(v.baseCost, v.owned, buyCount);
+              const bulkCost = calculateBulkCost(v.baseCost, v.owned, buyCount, v.costMultiplier);
               const isAffordable = canAfford(bulkCost);
 
-              // Calculate revenue increase from buying
-              const { effectiveRevenue: futureRevenue } = getEffectiveStats(v.baseRevenue, v.baseTime, v.owned + buyCount, v.milestones);
-              const revenueIncrease = futureRevenue - effectiveRevenue;
+              // Calculate revenue increase from buying (with proper self-revenue milestone bonuses)
+              // Uses getSelfRevenueMultiplier to calculate bonuses at current and future owned counts
+              const currentSelfMult = getSelfRevenueMultiplier(v.owned, v.milestones);
+              const futureSelfMult = getSelfRevenueMultiplier(v.owned + buyCount, v.milestones);
+
+              // Current revenue: baseRevenue * owned * currentMultipliers
+              const currentRevenue = v.baseRevenue.mul(v.owned).mul(currentSelfMult).mul(revenueMult);
+              // Future revenue: baseRevenue * (owned + buyCount) * futureMultipliers
+              const futureRevenue = v.baseRevenue.mul(v.owned + buyCount).mul(futureSelfMult).mul(revenueMult);
+              const revenueIncrease = futureRevenue.sub(currentRevenue);
 
               // LOCKING LOGIC: 3-state system
-              const firstUnitCost = calculateCost(v.baseCost, 0);
-              const isLocked = v.id > 1 && cash < firstUnitCost && v.owned === 0; // Can't afford first unit (except venture 1)
+              const firstUnitCost = calculateCost(v.baseCost, 0, v.costMultiplier);
+              const isLocked = v.id > 1 && safeCash.lt(firstUnitCost) && v.owned === 0; // Can't afford first unit (except venture 1)
               const canRun = v.owned > 0; // Need at least 1 to run collections
 
               if (isLocked) {
                 return (
                   <div key={v.id} className="flex items-center gap-3 p-3 rounded-xl border border-white/10 opacity-40" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
-                    <div className="h-10 w-10 flex items-center justify-center rounded-lg bg-white/10 text-xl">
-                      🔒
+                    <div className="h-10 w-10 flex items-center justify-center rounded-lg bg-white/10">
+                      {(() => {
+                        const lockSprite = CONSTANTS.UI_ICONS[2];
+                        const lockScale = 24 / Math.max(lockSprite.w, lockSprite.h);
+                        return <div style={{
+                          width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
+                          backgroundImage: 'url(/img/ui-sprites.png)',
+                          backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
+                          backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`
+                        }} />;
+                      })()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-bold text-gray-400">???</div>
@@ -815,8 +575,26 @@ const GameSandbox: FC = () => {
 
               const isRunning = v.timer > 0;
               const progressPercent = v.progress;
-              const timeRemaining = isRunning ? Math.ceil((effectiveTime * (100 - progressPercent)) / 100 / 1000) : Math.round(effectiveTime / 1000);
-              const isFastCycle = effectiveTime < 100; // < 0.1s
+              const cycleDurationSec = effectiveTime / 1000;
+              const isFastCycle = cycleDurationSec <= 0.1; // <= 0.1s triggers continuous bar
+              // For display: time remaining with 0.1s precision for cycles < 10s
+              const timeRemainingSec = isRunning
+                ? (effectiveTime * (100 - progressPercent)) / 100 / 1000
+                : cycleDurationSec;
+              // Right timer: uses same format as cycleDisplay (moved formatCycleTime before this)
+              const formatCycleTime = (seconds: number): string => {
+                if (seconds >= 60) {
+                  const h = Math.floor(seconds / 3600);
+                  const m = Math.floor((seconds % 3600) / 60);
+                  const s = Math.floor(seconds % 60);
+                  if (h > 0) return `${h}h${m}m${s}s`;
+                  return `${m}m${s}s`;
+                }
+                return seconds >= 10 ? `${Math.round(seconds)}s` : `${seconds.toFixed(1)}s`;
+              };
+              const timerDisplay = formatCycleTime(timeRemainingSec);
+              // Left text cycle duration: reuses formatCycleTime
+              const cycleDisplay = formatCycleTime(cycleDurationSec);
 
               return (
                 <div key={v.id}
@@ -853,7 +631,7 @@ const GameSandbox: FC = () => {
                                 height: v.sprite.h * scale,
                                 backgroundImage: 'url(/img/business-sprites.png)',
                                 backgroundPosition: `-${v.sprite.x * scale}px -${v.sprite.y * scale}px`,
-                                backgroundSize: `${560 * scale}px ${420 * scale}px`,
+                                backgroundSize: `${560 * scale}px ${417 * scale}px`,
                               }}
                             />
                           </div>
@@ -873,9 +651,19 @@ const GameSandbox: FC = () => {
                       {/* Controls row: Manager + Rev + Cost + Buy */}
                       <div className="flex items-center gap-1">
                         {/* Manager Slot */}
-                        <div className="w-7 h-7 shrink-0 rounded flex items-center justify-center text-[11px]"
+                        <div className="w-7 h-7 shrink-0 rounded flex items-center justify-center"
                           style={{ backgroundColor: 'rgba(255,255,255,0.1)', border: '1px dashed rgba(255,255,255,0.3)' }}>
-                          👔
+                          {(() => {
+                            const badgeSprite = CONSTANTS.STATUS_ICONS[4];
+                            const badgeScale = 24 / Math.max(badgeSprite.w, badgeSprite.h);
+                            return <div style={{
+                              width: badgeSprite.w * badgeScale, height: badgeSprite.h * badgeScale,
+                              backgroundImage: 'url(/img/status-sprites.png)',
+                              backgroundPosition: `-${badgeSprite.x * badgeScale}px -${badgeSprite.y * badgeScale}px`,
+                              backgroundSize: `${450 * badgeScale}px ${104 * badgeScale}px`,
+                              opacity: 0.5
+                            }} />;
+                          })()}
                         </div>
 
                         {/* Rev + */}
@@ -923,27 +711,42 @@ const GameSandbox: FC = () => {
                   {/* ROW 2: Full-width Progress Bar */}
                   <div className="h-4 rounded-full overflow-hidden relative mt-1.5" style={{ backgroundColor: 'rgba(255,255,255,0.1)' }}>
                     {isFastCycle ? (
-                      <div className="h-full w-full animate-pulse"
-                        style={{ background: `linear-gradient(90deg, ${CONSTANTS.THEME.SUCCESS}, ${CONSTANTS.THEME.ACCENT}, ${CONSTANTS.THEME.SUCCESS})` }} />
+                      <div className="h-full w-full"
+                        style={{
+                          background: `repeating-linear-gradient(
+                            45deg,
+                            ${CONSTANTS.THEME.SUCCESS},
+                            ${CONSTANTS.THEME.SUCCESS} 10px,
+                            #1a8a4a 10px,
+                            #1a8a4a 20px
+                          )`,
+                          backgroundSize: '200% 100%',
+                          animation: 'stripeSlide 0.5s linear infinite'
+                        }} />
                     ) : (
                       <div
                         className="h-full transition-all duration-75"
                         style={{
                           width: `${progressPercent}%`,
                           background: progressPercent >= 100
-                            ? `linear-gradient(90deg, ${CONSTANTS.THEME.SUCCESS}, #00ffcc)`
-                            : `linear-gradient(90deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`
+                            ? 'linear-gradient(90deg, rgb(10, 187, 96), rgb(1, 255, 135))'
+                            : 'linear-gradient(90deg, rgb(10, 187, 96), rgb(1, 255, 135))'
                         }}
                       />
                     )}
                     {/* Text overlay inside bar */}
                     <div className="absolute inset-0 flex justify-between items-center px-2">
                       <span className="text-[8px] font-bold text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                        {formatMoney(effectiveRevenue)}/cyc
+                        {isFastCycle
+                          ? `${formatMoney(effectiveRevenue.div(cycleDurationSec))}/s`
+                          : `${formatMoney(effectiveRevenue)} / ${cycleDisplay}`
+                        }
                       </span>
-                      <span className="text-[8px] font-mono text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
-                        {isFastCycle ? '⚡AUTO' : `⏱️${timeRemaining}s`}
-                      </span>
+                      {!isFastCycle && (
+                        <span className="text-[8px] font-mono text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.8)]">
+                          {timerDisplay}
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -974,6 +777,31 @@ const GameSandbox: FC = () => {
               <div className="text-[10px]">{buyModifier === 'xMax' ? 'MAX' : buyModifier === 'xNext' ? 'NXT' : buyModifier.toUpperCase()}</div>
             </button>
 
+            {/* Save Button */}
+            <button
+              onClick={() => {
+                saveGame();
+                setSaveToast(true);
+                setTimeout(() => setSaveToast(false), 2000);
+              }}
+              className="h-10 w-10 rounded-lg flex flex-col items-center justify-center text-[8px] font-bold transition-all active:scale-95"
+              style={{
+                background: `linear-gradient(135deg, ${CONSTANTS.THEME.ACCENT}40, ${CONSTANTS.THEME.SUCCESS}40)`,
+                border: `1px solid ${CONSTANTS.THEME.ACCENT}`,
+                color: CONSTANTS.THEME.ACCENT
+              }}>
+              {(() => {
+                const saveSprite = CONSTANTS.UI_ICONS[3];
+                const saveScale = 30 / Math.max(saveSprite.w, saveSprite.h);
+                return <div style={{
+                  width: saveSprite.w * saveScale, height: saveSprite.h * saveScale,
+                  backgroundImage: 'url(/img/ui-sprites.png)',
+                  backgroundPosition: `-${saveSprite.x * saveScale}px -${saveSprite.y * saveScale}px`,
+                  backgroundSize: `${270 * saveScale}px ${149 * saveScale}px`
+                }} />;
+              })()}
+            </button>
+
             <div className="h-8 w-8 rounded-full flex items-center justify-center text-sm"
               style={{ backgroundColor: CONSTANTS.THEME.PRIMARY + '20', color: CONSTANTS.THEME.PRIMARY }}>⚙️</div>
             <div className="h-8 w-8 rounded-full flex items-center justify-center text-sm"
@@ -990,22 +818,54 @@ const GameSandbox: FC = () => {
             borderTop: '1px solid rgba(255,215,0,0.3)'
           }}>
           <button onClick={() => setCurrentPage(currentPage === 'empire' ? 'main' : 'empire')}
-            className="flex flex-col items-center gap-1 transition-all"
-            style={{ color: currentPage === 'empire' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
-            <span className="text-lg">🏰</span>
-            <span>Empire</span>
+            className="flex flex-col items-center transition-all">
+            {(() => {
+              const sprite = CONSTANTS.NAV_ICONS[0];
+              const scale = 40 / Math.max(sprite.w, sprite.h);
+              return <div style={{
+                width: sprite.w * scale, height: sprite.h * scale,
+                backgroundImage: 'url(/img/nav-sprites.png)',
+                backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                backgroundSize: `${640 * scale}px ${211 * scale}px`,
+                filter: currentPage === 'empire' ? 'none' : 'grayscale(50%) opacity(0.6)'
+              }} />;
+            })()}
           </button>
           <button onClick={() => setCurrentPage(currentPage === 'staff' ? 'main' : 'staff')}
-            className="flex flex-col items-center gap-1 transition-all"
-            style={{ color: currentPage === 'staff' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
-            <span className="text-lg">👔</span>
-            <span>Staff</span>
+            className="relative flex flex-col items-center transition-all">
+            {(() => {
+              const sprite = CONSTANTS.NAV_ICONS[1];
+              const scale = 40 / Math.max(sprite.w, sprite.h);
+              return <div style={{
+                width: sprite.w * scale, height: sprite.h * scale,
+                backgroundImage: 'url(/img/nav-sprites.png)',
+                backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                backgroundSize: `${640 * scale}px ${211 * scale}px`,
+                filter: currentPage === 'staff' ? 'none' : 'grayscale(50%) opacity(0.6)'
+              }} />;
+            })()}
+            {/* Red dot if affordable staff available */}
+            {STAFF_DATA.some(s => !staff[s.id - 1] && safeCash.gte(s.cost)) && (
+              <div className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+            )}
           </button>
           <button onClick={() => setCurrentPage(currentPage === 'upgrades' ? 'main' : 'upgrades')}
-            className="flex flex-col items-center gap-1 transition-all"
-            style={{ color: currentPage === 'upgrades' ? CONSTANTS.THEME.PRIMARY : 'rgba(255,255,255,0.5)' }}>
-            <span className="text-lg">🧤</span>
-            <span>Upgrades</span>
+            className="relative flex flex-col items-center transition-all">
+            {(() => {
+              const sprite = CONSTANTS.NAV_ICONS[2];
+              const scale = 40 / Math.max(sprite.w, sprite.h);
+              return <div style={{
+                width: sprite.w * scale, height: sprite.h * scale,
+                backgroundImage: 'url(/img/nav-sprites.png)',
+                backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                backgroundSize: `${640 * scale}px ${211 * scale}px`,
+                filter: currentPage === 'upgrades' ? 'none' : 'grayscale(50%) opacity(0.6)'
+              }} />;
+            })()}
+            {/* Red dot if affordable upgrade available */}
+            {UPGRADE_DATA.some((u, idx) => !upgrades[u.id - 1] && UPGRADE_SEQUENCE.indexOf(u.id) <= UPGRADE_SEQUENCE.findIndex(id => !upgrades[id - 1]) && safeCash.gte(u.cost)) && (
+              <div className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
+            )}
           </button>
           <button onClick={() => {
             if (confirm('⚠️ Reset all game progress?\n\nThis will delete all ventures, upgrades, staff, and cash. This cannot be undone!')) {
@@ -1024,7 +884,18 @@ const GameSandbox: FC = () => {
         {currentPage === 'empire' && (
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <button onClick={() => setCurrentPage('main')} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Empire</span>
               <div className="w-6"></div>
             </div>
@@ -1060,8 +931,18 @@ const GameSandbox: FC = () => {
                             width: v.sprite.w * scale, height: v.sprite.h * scale,
                             backgroundImage: 'url(/img/business-sprites.png)',
                             backgroundPosition: `-${v.sprite.x * scale}px -${v.sprite.y * scale}px`,
-                            backgroundSize: `${560 * scale}px ${420 * scale}px`
-                          }} /> : <span className="text-2xl">🔒</span>}
+                            backgroundSize: `${560 * scale}px ${417 * scale}px`
+                          }} /> : (() => {
+                            const lockSprite = CONSTANTS.UI_ICONS[2];
+                            const lockScale = 24 / Math.max(lockSprite.w, lockSprite.h);
+                            return <div style={{
+                              width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
+                              backgroundImage: 'url(/img/ui-sprites.png)',
+                              backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
+                              backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`,
+                              opacity: 0.5
+                            }} />;
+                          })()}
                         </div>
                         <div className="text-[9px] font-bold text-white text-center truncate w-full">{v.name}</div>
                         <div className="text-[8px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
@@ -1070,6 +951,35 @@ const GameSandbox: FC = () => {
                       </button>
                     );
                   })}
+                  {/* Global Milestones Icon - inside grid */}
+                  <button onClick={() => setShowGlobalMilestones(true)}
+                    className="p-2 rounded-xl flex flex-col items-center gap-1"
+                    style={{
+                      backgroundColor: CONSTANTS.THEME.SURFACE,
+                      border: `1px solid ${CONSTANTS.THEME.PRIMARY}50`
+                    }}>
+                    <div className="w-[50px] h-[50px] flex items-center justify-center rounded-lg overflow-hidden"
+                      style={{ backgroundColor: 'rgba(0,0,0,0.3)' }}>
+                      {(() => {
+                        const globeSprite = CONSTANTS.UI_ICONS[5];
+                        const globeScale = 28 / Math.max(globeSprite.w, globeSprite.h);
+                        return <div style={{
+                          width: globeSprite.w * globeScale, height: globeSprite.h * globeScale,
+                          backgroundImage: 'url(/img/ui-sprites.png)',
+                          backgroundPosition: `-${globeSprite.x * globeScale}px -${globeSprite.y * globeScale}px`,
+                          backgroundSize: `${270 * globeScale}px ${149 * globeScale}px`
+                        }} />;
+                      })()}
+                    </div>
+                    <div className="text-[9px] font-bold text-white text-center truncate w-full">Global</div>
+                    <div className="text-[8px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                      {(() => {
+                        const minOwned = Math.min(...ventures.map(v => v.owned));
+                        const reached = GLOBAL_MILESTONES.filter(m => minOwned >= m.minOwned).length;
+                        return `${reached}/${GLOBAL_MILESTONES.length}`;
+                      })()}
+                    </div>
+                  </button>
                 </div>
               )}
               {empireTab === 'statistics' && (
@@ -1080,7 +990,7 @@ const GameSandbox: FC = () => {
                     { label: 'Peak Cash', value: formatMoney(peakCash) },
                     { label: 'Current Cash', value: formatMoney(cash) },
                     {
-                      label: `Revenue/${revenueDisplayMode}`, value: formatMoney(revenueDisplayMode === 's' ? revenuePerSecond : revenueDisplayMode === 'm' ? revenuePerSecond * 60 : revenuePerSecond * 3600),
+                      label: `Revenue/${revenueDisplayMode}`, value: formatMoney(revenueDisplayMode === 's' ? revenuePerSecond : revenueDisplayMode === 'm' ? revenuePerSecond.mul(60) : revenuePerSecond.mul(3600)),
                       onClick: () => setRevenueDisplayMode(m => m === 's' ? 'm' : m === 'm' ? 'h' : 's')
                     },
                     { label: 'Total Bribed', value: formatMoney(stats.totalBribed) },
@@ -1103,7 +1013,18 @@ const GameSandbox: FC = () => {
         {currentPage === 'staff' && (
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <button onClick={() => setCurrentPage('main')} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Staff</span>
               <div className="w-6"></div>
             </div>
@@ -1122,26 +1043,51 @@ const GameSandbox: FC = () => {
             <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden">
               {STAFF_DATA.filter(s => staffTab === 'hired' ? staff[s.id - 1] : !staff[s.id - 1]).map(s => {
                 const venture = VENTURE_DATA.find(v => v.id === s.ventureId)!;
-                const canAfford = cash >= s.cost;
+                const canAfford = cash.gte(s.cost);
                 return (
                   <div key={s.id} className="p-3 rounded-xl flex items-center gap-3" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
-                    <div className="w-12 h-12 rounded-full flex items-center justify-center text-2xl"
-                      style={{ backgroundColor: CONSTANTS.THEME.PRIMARY + '20' }}>👤</div>
+                    <div className="w-12 h-12 rounded-full flex items-center justify-center overflow-hidden"
+                      style={{ backgroundColor: CONSTANTS.THEME.PRIMARY + '20' }}>
+                      {(() => {
+                        const scale = 48 / Math.max(s.sprite.w, s.sprite.h);
+                        return (
+                          <div style={{
+                            width: s.sprite.w * scale,
+                            height: s.sprite.h * scale,
+                            backgroundImage: 'url(/img/staff-sprites.png)',
+                            backgroundPosition: `-${s.sprite.x * scale}px -${s.sprite.y * scale}px`,
+                            backgroundSize: `${632 * scale}px ${437 * scale}px`
+                          }} />
+                        );
+                      })()}
+                    </div>
                     <div className="flex-1 min-w-0">
                       <div className="text-sm font-bold text-white truncate">{s.name}</div>
                       <div className="text-xs" style={{ color: CONSTANTS.THEME.ACCENT }}>{s.title}</div>
                       <div className="text-[10px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>→ {venture.name}</div>
                     </div>
                     {staffTab === 'available' && (
-                      <button onClick={() => { if (canAfford) { setCash(c => c - s.cost); setStaff(p => { const n = [...p]; n[s.id - 1] = true; return n; }); } }}
+                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(s.cost)); setStaff(p => { const n = [...p]; n[s.id - 1] = true; return n; }); } }}
                         disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs"
                         style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.SUCCESS}, #00cc88)`, color: '#000' }
                           : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>
                         <div>Hire</div><div className="text-[9px]">{formatMoney(s.cost)}</div>
                       </button>
                     )}
-                    {staffTab === 'hired' && <div className="px-3 py-2 rounded-lg text-xs font-bold"
-                      style={{ backgroundColor: CONSTANTS.THEME.SUCCESS + '20', color: CONSTANTS.THEME.SUCCESS }}>✓ Active</div>}
+                    {staffTab === 'hired' && <div className="px-3 py-2 rounded-lg text-xs font-bold flex items-center gap-1"
+                      style={{ backgroundColor: CONSTANTS.THEME.SUCCESS + '20', color: CONSTANTS.THEME.SUCCESS }}>
+                      {(() => {
+                        const checkSprite = CONSTANTS.UI_ICONS[4];
+                        const checkScale = 14 / Math.max(checkSprite.w, checkSprite.h);
+                        return <div style={{
+                          width: checkSprite.w * checkScale, height: checkSprite.h * checkScale,
+                          backgroundImage: 'url(/img/ui-sprites.png)',
+                          backgroundPosition: `-${checkSprite.x * checkScale}px -${checkSprite.y * checkScale}px`,
+                          backgroundSize: `${270 * checkScale}px ${149 * checkScale}px`
+                        }} />;
+                      })()}
+                      Active
+                    </div>}
                   </div>
                 );
               })}
@@ -1158,7 +1104,18 @@ const GameSandbox: FC = () => {
         {currentPage === 'upgrades' && (
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setCurrentPage('main')} className="text-xl">←</button>
+              <button onClick={() => setCurrentPage('main')} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Upgrades ({upgrades.filter(Boolean).length}/48)</span>
               <div className="w-6"></div>
             </div>
@@ -1168,13 +1125,13 @@ const GameSandbox: FC = () => {
                 const isOwned = upgrades[upgrade.id - 1];
                 const prevOwned = seqIndex === 0 || upgrades[UPGRADE_SEQUENCE[seqIndex - 1] - 1];
                 const isLocked = !prevOwned && !isOwned;
-                const canAfford = cash >= upgrade.cost;
+                const canAfford = cash.gte(upgrade.cost);
                 const venture = upgrade.ventureId ? VENTURE_DATA.find(v => v.id === upgrade.ventureId) : null;
                 const isGlobal = upgrade.ventureId === null;
 
-                const effectLabel = upgrade.effect.type === 'speed' ? `x${upgrade.effect.multiplier} Speed`
-                  : upgrade.effect.type === 'heat' ? `-${(1 - upgrade.effect.multiplier) * 100}% Heat`
-                    : `x${upgrade.effect.multiplier} Profit`;
+                const effectLabel = upgrade.effect.type === 'speed' ? `x${upgrade.effect.multiplier.toString()} Speed`
+                  : upgrade.effect.type === 'heat' ? `-${new Decimal(1).sub(upgrade.effect.multiplier).mul(100).toNumber()}% Heat`
+                    : `x${upgrade.effect.multiplier.toString()} Revenue`;
 
                 return (
                   <div key={upgrade.id} className={`p-3 rounded-xl flex items-center gap-3 ${isLocked ? 'opacity-40' : ''}`}
@@ -1182,9 +1139,40 @@ const GameSandbox: FC = () => {
                       backgroundColor: isGlobal ? CONSTANTS.THEME.ACCENT + '15' : CONSTANTS.THEME.SURFACE,
                       border: isGlobal ? `1px solid ${CONSTANTS.THEME.ACCENT}40` : '1px solid transparent'
                     }}>
-                    <div className="w-10 h-10 rounded-lg flex items-center justify-center text-lg shrink-0"
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
                       style={{ backgroundColor: isOwned ? CONSTANTS.THEME.SUCCESS + '30' : isGlobal ? CONSTANTS.THEME.ACCENT + '30' : CONSTANTS.THEME.PRIMARY + '20' }}>
-                      {isOwned ? '✓' : isLocked ? '🔒' : isGlobal ? '🌐' : '⬆️'}
+                      {(() => {
+                        if (isOwned) {
+                          const checkSprite = CONSTANTS.UI_ICONS[4];
+                          const checkScale = 20 / Math.max(checkSprite.w, checkSprite.h);
+                          return <div style={{
+                            width: checkSprite.w * checkScale, height: checkSprite.h * checkScale,
+                            backgroundImage: 'url(/img/ui-sprites.png)',
+                            backgroundPosition: `-${checkSprite.x * checkScale}px -${checkSprite.y * checkScale}px`,
+                            backgroundSize: `${270 * checkScale}px ${149 * checkScale}px`
+                          }} />;
+                        } else if (isLocked) {
+                          const lockSprite = CONSTANTS.UI_ICONS[2];
+                          const lockScale = 20 / Math.max(lockSprite.w, lockSprite.h);
+                          return <div style={{
+                            width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
+                            backgroundImage: 'url(/img/ui-sprites.png)',
+                            backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
+                            backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`
+                          }} />;
+                        } else if (isGlobal) {
+                          const globeSprite = CONSTANTS.UI_ICONS[5];
+                          const globeScale = 22 / Math.max(globeSprite.w, globeSprite.h);
+                          return <div style={{
+                            width: globeSprite.w * globeScale, height: globeSprite.h * globeScale,
+                            backgroundImage: 'url(/img/ui-sprites.png)',
+                            backgroundPosition: `-${globeSprite.x * globeScale}px -${globeSprite.y * globeScale}px`,
+                            backgroundSize: `${270 * globeScale}px ${149 * globeScale}px`
+                          }} />;
+                        } else {
+                          return <span className="text-lg">⬆️</span>;
+                        }
+                      })()}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2">
@@ -1201,7 +1189,7 @@ const GameSandbox: FC = () => {
                       <div className="text-[9px] italic" style={{ color: 'rgba(255,255,255,0.4)' }}>"{upgrade.flavor}"</div>
                     </div>
                     {!isOwned && !isLocked && (
-                      <button onClick={() => { if (canAfford) { setCash(c => c - upgrade.cost); setUpgrades(p => { const n = [...p]; n[upgrade.id - 1] = true; return n; }); } }}
+                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(upgrade.cost)); setUpgrades(p => { const n = [...p]; n[upgrade.id - 1] = true; return n; }); } }}
                         disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs shrink-0"
                         style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`, color: '#000' }
                           : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>
@@ -1222,7 +1210,18 @@ const GameSandbox: FC = () => {
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setActiveModal(null)} className="text-xl">←</button>
+              <button onClick={() => setActiveModal(null)} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Choose Avatar</span>
               <div className="w-6"></div>
             </div>
@@ -1256,7 +1255,7 @@ const GameSandbox: FC = () => {
                         height: sprite.h * scale,
                         backgroundImage: 'url(/img/avatar-sprites.png)',
                         backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
-                        backgroundSize: `${560 * scale}px ${480 * scale}px`,
+                        backgroundSize: `${560 * scale}px ${477 * scale}px`,
                       }} />
                     </button>
                   );
@@ -1276,12 +1275,241 @@ const GameSandbox: FC = () => {
           </div>
         )}
 
+        {/* MILESTONE MODAL - Grid layout */}
+        {selectedVenture !== null && (() => {
+          const v = ventures.find(vent => vent.id === selectedVenture);
+          if (!v) return null;
+          const { milestonesReached } = getMilestoneInfo(v.owned, v.milestones);
+
+          const tappedInfo = tappedMilestone !== null && tappedMilestone < v.milestones.length ? {
+            milestone: v.milestones[tappedMilestone],
+            isReached: v.owned >= v.milestones[tappedMilestone].threshold
+          } : null;
+
+          return (
+            <div className="absolute inset-0 z-[60] flex items-center justify-center"
+              style={{ backgroundColor: 'rgba(0,0,0,0.85)' }}
+              onClick={() => { setSelectedVenture(null); setTappedMilestone(null); }}>
+              <div className="w-[92%] max-w-[360px] rounded-2xl overflow-hidden"
+                style={{ backgroundColor: CONSTANTS.THEME.CARD }}
+                onClick={(e) => e.stopPropagation()}>
+
+                {/* Header */}
+                <div className="p-3 border-b flex items-center justify-between" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+                  <div className="font-bold text-white">{v.name}</div>
+                  <button onClick={() => { setSelectedVenture(null); setTappedMilestone(null); }} className="w-6 h-6 flex items-center justify-center">
+                    {(() => {
+                      const sprite = CONSTANTS.UI_ICONS[1];
+                      const scale = 18 / Math.max(sprite.w, sprite.h);
+                      return <div style={{
+                        width: sprite.w * scale, height: sprite.h * scale,
+                        backgroundImage: 'url(/img/ui-sprites.png)',
+                        backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                        backgroundSize: `${270 * scale}px ${149 * scale}px`
+                      }} />;
+                    })()}
+                  </button>
+                </div>
+
+                {/* 6-Column Grid of Milestones - Scrollable */}
+                <div className="p-3 max-h-[240px] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {v.milestones.map((milestone, i) => {
+                      const isReached = v.owned >= milestone.threshold;
+                      const scale = 32 / Math.max(v.sprite.w, v.sprite.h);
+                      return (
+                        <button key={i}
+                          onClick={() => setTappedMilestone(tappedMilestone === i ? null : i)}
+                          className={`aspect-square rounded-lg flex flex-col items-center justify-center transition-all ${tappedMilestone === i ? 'ring-2 ring-yellow-400' : ''}`}
+                          style={{
+                            backgroundColor: isReached ? CONSTANTS.THEME.SUCCESS + '30' : CONSTANTS.THEME.SURFACE,
+                            border: `1px solid ${isReached ? CONSTANTS.THEME.SUCCESS + '50' : 'rgba(255,255,255,0.1)'}`
+                          }}>
+                          {/* Icon or Lock */}
+                          <div className="w-8 h-8 flex items-center justify-center">
+                            {isReached ? (
+                              <div style={{
+                                width: v.sprite.w * scale, height: v.sprite.h * scale,
+                                backgroundImage: 'url(/img/business-sprites.png)',
+                                backgroundPosition: `-${v.sprite.x * scale}px -${v.sprite.y * scale}px`,
+                                backgroundSize: `${560 * scale}px ${417 * scale}px`
+                              }} />
+                            ) : (() => {
+                              const lockSprite = CONSTANTS.UI_ICONS[2];
+                              const lockScale = 20 / Math.max(lockSprite.w, lockSprite.h);
+                              return <div style={{
+                                width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
+                                backgroundImage: 'url(/img/ui-sprites.png)',
+                                backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
+                                backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`,
+                                opacity: 0.4
+                              }} />;
+                            })()}
+                          </div>
+                          {/* Threshold Number */}
+                          <div className={`text-[8px] font-bold ${isReached ? 'text-green-400' : 'text-white/40'}`}>
+                            {milestone.threshold}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Benefit Text Bar (shows when milestone is tapped) */}
+                <div className="h-12 px-3 flex items-center justify-center border-t"
+                  style={{ borderColor: 'rgba(255,255,255,0.1)', backgroundColor: CONSTANTS.THEME.SURFACE }}>
+                  {tappedInfo ? (() => {
+                    const target = tappedInfo.milestone.target ?? 'self';
+                    const targetName = target === 'self'
+                      ? v.name
+                      : (VENTURE_DATA.find(vent => vent.id === target)?.name || `Venture ${target}`);
+                    return (
+                      <div className="text-center">
+                        <span className={`text-sm font-bold ${tappedInfo.isReached ? 'text-green-400' : 'text-white/60'}`}>
+                          {targetName} {tappedInfo.milestone.type} x{tappedInfo.milestone.multiplier.toString()}
+                        </span>
+                        <span className="text-xs ml-2" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                          ({tappedInfo.milestone.threshold} owned)
+                        </span>
+                      </div>
+                    );
+                  })() : (
+                    <span className="text-xs" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                      Tap a milestone to see its benefit
+                    </span>
+                  )}
+                </div>
+
+                {/* Progress Summary */}
+                <div className="p-3 border-t text-center" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+                  <span className="text-xs" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                    Progress: {milestonesReached}/{v.milestones.length} milestones
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
+        {/* GLOBAL MILESTONES MODAL */}
+        {showGlobalMilestones && (() => {
+          const minOwnedAcrossAll = Math.min(...ventures.map(v => v.owned));
+          const globalMilestonesReached = GLOBAL_MILESTONES.filter(m => minOwnedAcrossAll >= m.minOwned).length;
+          const tappedGlobalInfo = tappedGlobalMilestone !== null && tappedGlobalMilestone < GLOBAL_MILESTONES.length ? {
+            milestone: GLOBAL_MILESTONES[tappedGlobalMilestone],
+            isReached: minOwnedAcrossAll >= GLOBAL_MILESTONES[tappedGlobalMilestone].minOwned
+          } : null;
+
+          return (
+            <div className="absolute inset-0 z-[60] flex items-center justify-center"
+              style={{ backgroundColor: 'rgba(0,0,0,0.85)' }}
+              onClick={() => { setShowGlobalMilestones(false); setTappedGlobalMilestone(null); }}>
+              <div className="w-[92%] max-w-[360px] rounded-2xl overflow-hidden"
+                style={{ backgroundColor: CONSTANTS.THEME.CARD }}
+                onClick={(e) => e.stopPropagation()}>
+
+                {/* Header */}
+                <div className="p-3 border-b flex items-center justify-between" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+                  <div className="font-bold text-white flex items-center gap-2">
+                    {(() => {
+                      const sprite = CONSTANTS.UI_ICONS[5];
+                      const scale = 20 / Math.max(sprite.w, sprite.h);
+                      return <div style={{
+                        width: sprite.w * scale, height: sprite.h * scale,
+                        backgroundImage: 'url(/img/ui-sprites.png)',
+                        backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                        backgroundSize: `${270 * scale}px ${149 * scale}px`
+                      }} />;
+                    })()}
+                    Global Milestones
+                  </div>
+                  <button onClick={() => { setShowGlobalMilestones(false); setTappedGlobalMilestone(null); }} className="w-6 h-6 flex items-center justify-center">
+                    {(() => {
+                      const sprite = CONSTANTS.UI_ICONS[1];
+                      const scale = 18 / Math.max(sprite.w, sprite.h);
+                      return <div style={{
+                        width: sprite.w * scale, height: sprite.h * scale,
+                        backgroundImage: 'url(/img/ui-sprites.png)',
+                        backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                        backgroundSize: `${270 * scale}px ${149 * scale}px`
+                      }} />;
+                    })()}
+                  </button>
+                </div>
+
+                {/* Grid of Global Milestones - Scrollable */}
+                <div className="p-3 max-h-[240px] overflow-y-auto [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                  <div className="grid grid-cols-6 gap-1.5">
+                    {GLOBAL_MILESTONES.map((milestone, i) => {
+                      const isReached = minOwnedAcrossAll >= milestone.minOwned;
+                      return (
+                        <button key={i}
+                          onClick={() => setTappedGlobalMilestone(tappedGlobalMilestone === i ? null : i)}
+                          className={`aspect-square rounded-lg flex flex-col items-center justify-center transition-all ${tappedGlobalMilestone === i ? 'ring-2 ring-yellow-400' : ''}`}
+                          style={{
+                            backgroundColor: isReached ? CONSTANTS.THEME.SUCCESS + '30' : CONSTANTS.THEME.SURFACE,
+                            border: `1px solid ${isReached ? CONSTANTS.THEME.SUCCESS + '50' : 'rgba(255,255,255,0.1)'}`
+                          }}>
+                          <span className={`text-lg ${isReached ? '' : 'opacity-40'}`}>
+                            {milestone.type === 'speed' ? '⚡' : '💰'}
+                          </span>
+                          <div className={`text-[8px] font-bold ${isReached ? 'text-green-400' : 'text-white/40'}`}>
+                            {milestone.minOwned}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Benefit Text Bar */}
+                <div className="h-12 px-3 flex items-center justify-center border-t"
+                  style={{ borderColor: 'rgba(255,255,255,0.1)', backgroundColor: CONSTANTS.THEME.SURFACE }}>
+                  {tappedGlobalInfo ? (
+                    <div className="text-center">
+                      <span className={`text-sm font-bold ${tappedGlobalInfo.isReached ? 'text-green-400' : 'text-white/60'}`}>
+                        All Ventures {tappedGlobalInfo.milestone.type} x{tappedGlobalInfo.milestone.multiplier.toString()}
+                      </span>
+                      <span className="text-xs ml-2" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                        ({tappedGlobalInfo.milestone.minOwned} each)
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-xs" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                      Tap a milestone to see its benefit
+                    </span>
+                  )}
+                </div>
+
+                {/* Progress Summary */}
+                <div className="p-3 border-t text-center" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
+                  <span className="text-xs" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
+                    Min owned across all: {minOwnedAcrossAll} • {globalMilestonesReached}/{GLOBAL_MILESTONES.length} unlocked
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {/* SETTINGS MODAL */}
         {activeModal === 'settings' && (
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setActiveModal(null)} className="text-xl">←</button>
+              <button onClick={() => setActiveModal(null)} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Settings</span>
               <div className="w-6"></div>
             </div>
@@ -1327,8 +1555,31 @@ const GameSandbox: FC = () => {
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setActiveModal(null)} className="text-xl">←</button>
-              <span className="font-bold" style={{ color: CONSTANTS.THEME.DANGER }}>🔥 Heat Level</span>
+              <button onClick={() => setActiveModal(null)} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
+              <span className="font-bold flex items-center gap-2" style={{ color: CONSTANTS.THEME.DANGER }}>
+                {(() => {
+                  const heatSprite = CONSTANTS.STATUS_ICONS[0];
+                  const heatScale = 20 / Math.max(heatSprite.w, heatSprite.h);
+                  return <div style={{
+                    width: heatSprite.w * heatScale, height: heatSprite.h * heatScale,
+                    backgroundImage: 'url(/img/status-sprites.png)',
+                    backgroundPosition: `-${heatSprite.x * heatScale}px -${heatSprite.y * heatScale}px`,
+                    backgroundSize: `${450 * heatScale}px ${104 * heatScale}px`
+                  }} />;
+                })()}
+                Heat Level
+              </span>
               <div className="w-6"></div>
             </div>
 
@@ -1351,9 +1602,45 @@ const GameSandbox: FC = () => {
 
               {/* Status */}
               <div className="text-center p-4 rounded-xl" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
-                {heat < 0.5 && <div className="text-green-400 font-bold">✅ SAFE ZONE</div>}
-                {heat >= 0.5 && heat < 0.7 && <div className="text-yellow-400 font-bold">⚠️ CAUTION</div>}
-                {heat >= 0.7 && <div className="text-red-400 font-bold">🚨 DANGER - Risk of arrest!</div>}
+                {heat < 0.5 && <div className="text-green-400 font-bold flex items-center justify-center gap-2">
+                  {(() => {
+                    const checkSprite = CONSTANTS.UI_ICONS[4];
+                    const checkScale = 16 / Math.max(checkSprite.w, checkSprite.h);
+                    return <div style={{
+                      width: checkSprite.w * checkScale, height: checkSprite.h * checkScale,
+                      backgroundImage: 'url(/img/ui-sprites.png)',
+                      backgroundPosition: `-${checkSprite.x * checkScale}px -${checkSprite.y * checkScale}px`,
+                      backgroundSize: `${270 * checkScale}px ${149 * checkScale}px`
+                    }} />;
+                  })()}
+                  SAFE ZONE
+                </div>}
+                {heat >= 0.5 && heat < 0.7 && <div className="text-yellow-400 font-bold flex items-center justify-center gap-2">
+                  {(() => {
+                    const warnSprite = CONSTANTS.STATUS_ICONS[1];
+                    const warnScale = 18 / Math.max(warnSprite.w, warnSprite.h);
+                    return <div style={{
+                      width: warnSprite.w * warnScale, height: warnSprite.h * warnScale,
+                      backgroundImage: 'url(/img/status-sprites.png)',
+                      backgroundPosition: `-${warnSprite.x * warnScale}px -${warnSprite.y * warnScale}px`,
+                      backgroundSize: `${450 * warnScale}px ${104 * warnScale}px`
+                    }} />;
+                  })()}
+                  CAUTION
+                </div>}
+                {heat >= 0.7 && <div className="text-red-400 font-bold flex items-center justify-center gap-2">
+                  {(() => {
+                    const sirenSprite = CONSTANTS.STATUS_ICONS[2];
+                    const sirenScale = 18 / Math.max(sirenSprite.w, sirenSprite.h);
+                    return <div style={{
+                      width: sirenSprite.w * sirenScale, height: sirenSprite.h * sirenScale,
+                      backgroundImage: 'url(/img/status-sprites.png)',
+                      backgroundPosition: `-${sirenSprite.x * sirenScale}px -${sirenSprite.y * sirenScale}px`,
+                      backgroundSize: `${450 * sirenScale}px ${104 * sirenScale}px`
+                    }} />;
+                  })()}
+                  DANGER - Risk of arrest!
+                </div>}
                 <div className="text-sm mt-2" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
                   Heat increases when you buy businesses. Above 70%, you may get caught!
                 </div>
@@ -1365,14 +1652,14 @@ const GameSandbox: FC = () => {
                   💰 Pay a bribe to reduce your heat level
                 </div>
                 <div className="text-xs" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
-                  Cost: {formatMoney(revenuePerSecond * CONSTANTS.HEAT.REDUCTION_COST_MULT)} for -10% heat
+                  Cost: {formatMoney(revenuePerSecond.mul(CONSTANTS.HEAT.REDUCTION_COST_MULT))} for -10% heat
                 </div>
               </div>
 
               {/* Bribe Button */}
               <button
                 onClick={() => { reduceHeat(); }}
-                disabled={heat === 0 || cash < revenuePerSecond * CONSTANTS.HEAT.REDUCTION_COST_MULT}
+                disabled={heat === 0 || safeCash.lt(revenuePerSecond.mul(CONSTANTS.HEAT.REDUCTION_COST_MULT))}
                 className="w-full py-4 rounded-xl font-bold text-lg transition-all disabled:opacity-40"
                 style={{
                   background: heat > 0 ? `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)` : CONSTANTS.THEME.SURFACE,
@@ -1389,7 +1676,18 @@ const GameSandbox: FC = () => {
           <div className="absolute inset-0 z-50 flex flex-col" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b" style={{ borderColor: 'rgba(255,255,255,0.1)' }}>
-              <button onClick={() => setActiveModal(null)} className="text-xl">←</button>
+              <button onClick={() => setActiveModal(null)} className="w-6 h-6 flex items-center justify-center">
+                {(() => {
+                  const sprite = CONSTANTS.UI_ICONS[0];
+                  const scale = 20 / Math.max(sprite.w, sprite.h);
+                  return <div style={{
+                    width: sprite.w * scale, height: sprite.h * scale,
+                    backgroundImage: 'url(/img/ui-sprites.png)',
+                    backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
+                    backgroundSize: `${270 * scale}px ${149 * scale}px`
+                  }} />;
+                })()}
+              </button>
               <span className="font-bold" style={{ color: CONSTANTS.THEME.ACCENT }}>⭐ Prosperity Ranks</span>
               <div className="w-6"></div>
             </div>
@@ -1397,11 +1695,12 @@ const GameSandbox: FC = () => {
             {/* Title List */}
             <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
               {CONSTANTS.TITLES.map((title, i) => {
-                const isUnlocked = peakCash >= title.cashThreshold;
+                const safePeak = ensureDecimal(peakCash);
+                const isUnlocked = safePeak.gte(title.cashThreshold);
                 const isCurrent = title.name === currentTitle.name;
-                const nextThreshold = CONSTANTS.TITLES[i + 1]?.cashThreshold || Infinity;
+                const nextThreshold = CONSTANTS.TITLES[i + 1]?.cashThreshold || new Decimal(Infinity);
                 const progressToNext = isUnlocked && !isCurrent ? 100 :
-                  isCurrent ? Math.min(100, ((peakCash - title.cashThreshold) / (nextThreshold - title.cashThreshold)) * 100) : 0;
+                  isCurrent ? Math.min(100, safePeak.sub(title.cashThreshold).div(ensureDecimal(nextThreshold).sub(title.cashThreshold)).mul(100).toNumber()) : 0;
 
                 // Prosperity sprite
                 const sprite = CONSTANTS.PROSPERITY_ICONS[i];
@@ -1423,13 +1722,20 @@ const GameSandbox: FC = () => {
                           <div style={{
                             width: sprite.w * scale,
                             height: sprite.h * scale,
-                            backgroundImage: 'url(/img/prosperity-sprites.png)',
+                            backgroundImage: 'url(/img/rank-sprites.png)',
                             backgroundPosition: `-${sprite.x * scale}px -${sprite.y * scale}px`,
-                            backgroundSize: `${560 * scale}px ${480 * scale}px`,
+                            backgroundSize: `${560 * scale}px ${472 * scale}px`,
                           }} />
-                        ) : (
-                          <span className="text-lg">🔒</span>
-                        )}
+                        ) : (() => {
+                          const lockSprite = CONSTANTS.UI_ICONS[2];
+                          const lockScale = 20 / Math.max(lockSprite.w, lockSprite.h);
+                          return <div style={{
+                            width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
+                            backgroundImage: 'url(/img/ui-sprites.png)',
+                            backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
+                            backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`
+                          }} />;
+                        })()}
                       </div>
                       <div className="flex-1">
                         <div className="font-bold" style={{ color: isUnlocked ? CONSTANTS.THEME.TEXT : CONSTANTS.THEME.TEXT_MUTED }}>
@@ -1474,7 +1780,7 @@ const GameSandbox: FC = () => {
               <button onClick={payBribe}
                 className="w-full py-3 rounded-xl font-bold mb-3 transition-all hover:scale-105"
                 style={{ background: `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`, color: '#000' }}>
-                💰 Pay Bribe: {formatMoney(revenuePerSecond * CONSTANTS.HEAT.BRIBE_COST_MULT)}
+                💰 Pay Bribe: {formatMoney(revenuePerSecond.mul(CONSTANTS.HEAT.BRIBE_COST_MULT))}
                 <div className="text-[10px] font-normal">Heat reduced to 50%, avoid jail</div>
               </button>
 
@@ -1484,7 +1790,7 @@ const GameSandbox: FC = () => {
                 style={{ backgroundColor: CONSTANTS.THEME.CARD, border: `1px solid ${CONSTANTS.THEME.DANGER}` }}>
                 🚫 Decline
                 <div className="text-[10px] font-normal" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
-                  Fine: {formatMoney(revenuePerSecond * CONSTANTS.HEAT.FINE_COST_MULT)} + {currentTitle.jailMinutes}min jail
+                  Fine: {formatMoney(revenuePerSecond.mul(CONSTANTS.HEAT.FINE_COST_MULT))} + {currentTitle.jailMinutes}min jail
                 </div>
               </button>
             </div>
@@ -1499,7 +1805,7 @@ const GameSandbox: FC = () => {
             <div className="text-2xl font-bold mb-2" style={{ color: CONSTANTS.THEME.DANGER }}>YOU'RE IN JAIL</div>
             <div className="text-sm mb-4" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>No income while serving time</div>
             <div className="text-4xl font-mono font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>
-              {Math.floor(jailTimeRemaining / 60000)}:{String(Math.floor((jailTimeRemaining % 60000) / 1000)).padStart(2, '0')}
+              {Math.floor(jailTimeRemaining / 60_000)}:{String(Math.floor((jailTimeRemaining % 60_000) / 1000)).padStart(2, '0')}
             </div>
             <div className="text-xs mt-2" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>Time Remaining</div>
           </div>
@@ -1509,7 +1815,7 @@ const GameSandbox: FC = () => {
         {CONSTANTS.DEBUG.ENABLED && (
           <div className="absolute bottom-16 left-2 z-40 flex gap-1">
             <button
-              onClick={() => { setIsJailed(true); setJailEndTime(Date.now() + 10000); }}
+              onClick={() => { setIsJailed(true); setJailEndTime(Date.now() + 10_000); }}
               className="px-2 py-1 rounded text-[8px] font-bold"
               style={{ backgroundColor: CONSTANTS.THEME.DANGER }}>
               🔧 Jail (10s)
@@ -1533,4 +1839,3 @@ const GameSandbox: FC = () => {
     </div>
   );
 };
-

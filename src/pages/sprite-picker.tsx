@@ -144,9 +144,11 @@ const SpritePicker = () => {
                         >
                             <option value="/img/business-sprites.png">Business Icons</option>
                             <option value="/img/avatar-sprites.png">Avatars</option>
-                            <option value="/img/prosperity-sprites.png">Prosperity Icons</option>
-                            <option value="/img/ui-buttons.png">UI Buttons</option>
-                            <option value="/img/nav-icons.png">Navigation Icons</option>
+                            <option value="/img/staff-sprites.png">Staff Avatars</option>
+                            <option value="/img/rank-sprites.png">Rank Icons</option>
+                            <option value="/img/ui-sprites.png">UI Controls</option>
+                            <option value="/img/nav-sprites.png">Navigation Icons</option>
+                            <option value="/img/status-sprites.png">Status Icons</option>
                         </select>
                     </div>
 
