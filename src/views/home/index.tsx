@@ -646,8 +646,8 @@ const GameSandbox: FC = () => {
 
               if (isLocked) {
                 return (
-                  <div key={v.id} className="flex items-center gap-3 p-3 rounded-xl border border-white/10 opacity-40" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
-                    <div className="h-10 w-10 flex items-center justify-center rounded-lg bg-white/10">
+                  <div key={v.id} className="flex items-center gap-3 p-3 rounded-xl border border-white/10" style={{ backgroundColor: 'rgba(20, 20, 30, 0.8)' }}>
+                    <div className="h-10 w-10 flex items-center justify-center rounded-lg bg-white/5 grayscale opacity-50">
                       {(() => {
                         const lockSprite = CONSTANTS.UI_ICONS[2];
                         const lockScale = 24 / Math.max(lockSprite.w, lockSprite.h);
@@ -660,10 +660,52 @@ const GameSandbox: FC = () => {
                       })()}
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-bold text-gray-400">???</div>
-                      <div className="text-[10px] text-gray-500 font-mono">Need {formatMoney(firstUnitCost)} to unlock</div>
+                      <div className="text-sm font-bold text-white tracking-widest opacity-90">???</div>
+                      <div className="text-[10px] text-gray-300 font-mono font-bold">Need {formatMoney(firstUnitCost)} to unlock</div>
                     </div>
                   </div>
+                );
+              }
+
+              // FIRST PURCHASE CARD (Unlocked but owned=0)
+              if (v.owned === 0) {
+                return (
+                  <button key={v.id}
+                    onClick={() => buyVenture(v.id, 1)}
+                    className="w-full flex items-center gap-4 p-4 rounded-xl transition-all hover:scale-[1.02] active:scale-95 shadow-lg group"
+                    style={{
+                      background: `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`,
+                      border: `2px solid #fff`,
+                      boxShadow: `0 0 20px -5px ${CONSTANTS.THEME.PRIMARY}`
+                    }}>
+
+                    {/* Logo (No frame, just image) */}
+                    {(() => {
+                      const scale = 60 / Math.max(v.sprite.w, v.sprite.h);
+                      return <div className="shrink-0 drop-shadow-md group-hover:animate-bounce" style={{
+                        width: v.sprite.w * scale,
+                        height: v.sprite.h * scale,
+                        backgroundImage: 'url(/img/business-sprites.png)',
+                        backgroundPosition: `-${v.sprite.x * scale}px -${v.sprite.y * scale}px`,
+                        backgroundSize: `${560 * scale}px ${417 * scale}px`,
+                      }} />;
+                    })()}
+
+                    {/* Text Content */}
+                    <div className="flex-1 text-left">
+                      <div className="text-black font-black text-lg leading-tight uppercase tracking-wide">
+                        UNLOCK {v.name}
+                      </div>
+                      <div className="text-black/80 font-bold text-xs mt-0.5">
+                        Cost: {formatMoney(firstUnitCost)}
+                      </div>
+                    </div>
+
+                    {/* Arrow / Action Icon */}
+                    <div className="text-black text-2xl font-black animate-pulse">
+                      ➤
+                    </div>
+                  </button>
                 );
               }
 
@@ -719,6 +761,11 @@ const GameSandbox: FC = () => {
                                 : `0 0 15px ${CONSTANTS.THEME.PRIMARY}50, inset 0 2px 4px rgba(255,255,255,0.15)`,
                               border: `2px solid ${isRunning ? CONSTANTS.THEME.SUCCESS : CONSTANTS.THEME.PRIMARY}`
                             }}>
+                            {/* Shimmer Effect - Only show if NO manager is hired (manual clicks needed) */}
+                            {/* Shimmer Effect - Only show if NO manager is hired (manual clicks needed) */}
+                            {staff[v.id - 1] === false && (
+                              <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-yellow-200 to-transparent z-10 w-[200%] animate-[shimmer_1s_infinite] translate-x-[-100%]" style={{ mixBlendMode: 'plus-lighter', opacity: 0.8 }} />
+                            )}
                             <div
                               style={{
                                 width: v.sprite.w * scale,
@@ -813,7 +860,7 @@ const GameSandbox: FC = () => {
                             #1a8a4a 20px
                           )`,
                           backgroundSize: '200% 100%',
-                          animation: 'stripeSlide 0.5s linear infinite'
+                          animation: 'stripeSlide 8s linear infinite'
                         }} />
                     ) : (
                       <div
@@ -955,7 +1002,7 @@ const GameSandbox: FC = () => {
               }} />;
             })()}
             {/* Red dot if affordable upgrade available */}
-            {UPGRADE_DATA.some((u, idx) => !upgrades[u.id - 1] && UPGRADE_SEQUENCE.indexOf(u.id) <= UPGRADE_SEQUENCE.findIndex(id => !upgrades[id - 1]) && safeCash.gte(u.cost)) && (
+            {UPGRADE_DATA.some(u => !upgrades[u.id - 1] && safeCash.gte(u.cost)) && (
               <div className="absolute top-0 right-0 w-2 h-2 bg-red-500 rounded-full animate-pulse" />
             )}
           </button>
