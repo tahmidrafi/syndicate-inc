@@ -11,6 +11,7 @@ import { UPGRADE_DATA, UPGRADE_SEQUENCE } from './data/upgrades';
 import { STAFF_DATA } from './data/staff';
 import { GLOBAL_MILESTONES } from './data/globalMilestones';
 import { CONSTANTS } from './constants';
+import { LoadingScreen } from './LoadingScreen';
 import {
   ensureDecimal,
   formatMoney,
@@ -24,6 +25,7 @@ import {
   getHeatMultiplier,
   BuyModifier,
 } from './helpers';
+import { initAudio, playBGM, playSFX, setBGMMuted, setSFXMuted, setMasterVolume, isBGMMuted, isSFXMuted, getMasterVolume } from './audioManager';
 
 export const HomeView: FC = () => {
   return (
@@ -115,7 +117,7 @@ const GameSandbox: FC = () => {
   const [revenueDisplayMode, setRevenueDisplayMode] = useState<'s' | 'm' | 'h'>('s');
 
   // Upgrades (true = purchased)
-  const [upgrades, setUpgrades] = useState<boolean[]>(Array(48).fill(false));
+  const [upgrades, setUpgrades] = useState<boolean[]>(Array(UPGRADE_DATA.length).fill(false));
 
   // Milestone modal: which milestone is tapped to show benefit
   const [tappedMilestone, setTappedMilestone] = useState<number | null>(null);
@@ -129,6 +131,9 @@ const GameSandbox: FC = () => {
 
   // Debug mode (toggle with 'D' key)
   const [showDebug, setShowDebug] = useState(false);
+
+  // Loading screen state
+  const [isLoading, setIsLoading] = useState(true);
 
   // Keyboard listener for debug toggle
   useEffect(() => {
@@ -157,23 +162,40 @@ const GameSandbox: FC = () => {
   const canAfford = (cost: Decimal | number) => safeCash.gte(cost);
 
   // Actions
-  const buyVenture = (id: number) => {
+  const buyVenture = (id: number, count: number = 1) => {
+    let purchased = 0;
     setVentures(prev => prev.map(v => {
       if (v.id !== id) return v;
-      const cost = calculateCost(v.baseCost, v.owned, v.costMultiplier);
-      if (safeCash.gte(cost)) {
-        setCash(c => ensureDecimal(c).sub(cost));
-        // Increase heat on purchase
-        setHeat(h => Math.min(1, h + CONSTANTS.HEAT.PER_PURCHASE));
-        return { ...v, owned: v.owned + 1 };
+      let newOwned = v.owned;
+      let totalCost = new Decimal(0);
+      for (let i = 0; i < count; i++) {
+        const cost = calculateCost(v.baseCost, newOwned, v.costMultiplier);
+        if (safeCash.sub(totalCost).gte(cost)) {
+          totalCost = totalCost.add(cost);
+          newOwned++;
+          purchased++;
+        } else {
+          break;
+        }
+      }
+      if (purchased > 0) {
+        setCash(c => ensureDecimal(c).sub(totalCost));
+        // Increase heat on purchase (once per transaction)
+        setHeat(h => Math.min(1, h + CONSTANTS.HEAT.PER_PURCHASE * purchased));
+        playSFX('money/buy');
+        return { ...v, owned: newOwned };
       }
       return v;
     }));
+    if (purchased === 0) {
+      playSFX('ui/error');
+    }
   };
 
   const manualTrigger = (id: number) => {
     setVentures(prev => prev.map(v => {
       if (v.id !== id || v.timer > 0) return v;
+      playSFX('money/collect');
       return { ...v, timer: 0.1 };
     }));
   };
@@ -194,6 +216,7 @@ const GameSandbox: FC = () => {
       setCash(c => ensureDecimal(c).sub(bribeCost));
       setHeat(CONSTANTS.HEAT.BRIBE_HEAT_RESET);
       setShowCaughtModal(false);
+      playSFX('heat/paid');
     } else {
       // Can't afford bribe - go to jail
       sendToJail(1);
@@ -220,6 +243,8 @@ const GameSandbox: FC = () => {
     setIsJailed(true);
     setHeat(0);
     setShowCaughtModal(false);
+    playSFX('heat/jail');
+    playBGM('jail');
   };
 
   // Caught check interval
@@ -231,6 +256,7 @@ const GameSandbox: FC = () => {
         const probability = (heat - CONSTANTS.HEAT.CAUGHT_THRESHOLD) * CONSTANTS.HEAT.CAUGHT_SENSITIVITY;
         if (Math.random() < probability) {
           setShowCaughtModal(true);
+          playSFX('heat/bribe');
         }
       }
     }, CONSTANTS.HEAT.CAUGHT_CHECK_INTERVAL_SEC * 1000);
@@ -246,6 +272,8 @@ const GameSandbox: FC = () => {
       if (Date.now() >= jailEndTime) {
         setIsJailed(false);
         setJailEndTime(null);
+        playSFX('heat/release');
+        playBGM('main');
       }
     }, 1000);
 
@@ -361,9 +389,75 @@ const GameSandbox: FC = () => {
     return () => clearInterval(saveInterval);
   }, [cash, peakCash, ventures, staff, upgrades, stats, heat, selectedAvatar]);
 
+  // Audio initialization
+  const [audioInitialized, setAudioInitialized] = useState(false);
+
+  // Initialize audio on first user interaction
+  useEffect(() => {
+    const handleFirstInteraction = () => {
+      if (!audioInitialized) {
+        initAudio().then(() => {
+          setAudioInitialized(true);
+          // Sync audio manager with existing settings state
+          setBGMMuted(bgmMuted);
+          setSFXMuted(sfxMuted);
+          setMasterVolume(volume / 100);
+          if (!bgmMuted) {
+            playBGM('main');
+          }
+        });
+        window.removeEventListener('click', handleFirstInteraction);
+        window.removeEventListener('touchstart', handleFirstInteraction);
+      }
+    };
+    window.addEventListener('click', handleFirstInteraction);
+    window.addEventListener('touchstart', handleFirstInteraction);
+    return () => {
+      window.removeEventListener('click', handleFirstInteraction);
+      window.removeEventListener('touchstart', handleFirstInteraction);
+    };
+  }, [audioInitialized]);
+
+  // Sync audio settings when UI toggles change
+  useEffect(() => {
+    if (audioInitialized) {
+      setBGMMuted(bgmMuted);
+      if (!bgmMuted) {
+        playBGM(isJailed ? 'jail' : heat > 0.75 ? 'danger' : 'main');
+      }
+    }
+  }, [bgmMuted, audioInitialized]);
+
+  useEffect(() => {
+    if (audioInitialized) {
+      setSFXMuted(sfxMuted);
+    }
+  }, [sfxMuted, audioInitialized]);
+
+  useEffect(() => {
+    if (audioInitialized) {
+      setMasterVolume(volume / 100);
+    }
+  }, [volume, audioInitialized]);
+
+  // Switch BGM based on heat level (not when jailed or muted)
+  useEffect(() => {
+    if (!audioInitialized || bgmMuted || isJailed) return;
+    if (heat > 0.75) {
+      playBGM('danger');
+    } else {
+      playBGM('main');
+    }
+  }, [heat > 0.75, audioInitialized, bgmMuted, isJailed]);
+
+
+
   return (
     <div className="w-full h-full flex justify-center" style={{ backgroundColor: '#0a0a12' }}>
       <div className="w-[400px] h-full flex flex-col font-sans relative" style={{ backgroundColor: CONSTANTS.THEME.BG }}>
+
+        {/* Loading Screen */}
+        {isLoading && <LoadingScreen onComplete={() => setIsLoading(false)} />}
 
         {/* DEBUG OVERLAY - Press 'D' to toggle */}
         {showDebug && (
@@ -686,9 +780,7 @@ const GameSandbox: FC = () => {
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            for (let i = 0; i < buyCount; i++) {
-                              buyVenture(v.id);
-                            }
+                            buyVenture(v.id, buyCount);
                           }}
                           disabled={!isAffordable}
                           className="w-10 shrink-0 py-0.5 rounded-lg font-bold transition-all active:scale-95"
@@ -1043,7 +1135,7 @@ const GameSandbox: FC = () => {
             <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden">
               {STAFF_DATA.filter(s => staffTab === 'hired' ? staff[s.id - 1] : !staff[s.id - 1]).map(s => {
                 const venture = VENTURE_DATA.find(v => v.id === s.ventureId)!;
-                const canAfford = cash.gte(s.cost);
+                const canAfford = safeCash.gte(s.cost);
                 return (
                   <div key={s.id} className="p-3 rounded-xl flex items-center gap-3" style={{ backgroundColor: CONSTANTS.THEME.SURFACE }}>
                     <div className="w-12 h-12 rounded-full flex items-center justify-center overflow-hidden"
@@ -1067,7 +1159,7 @@ const GameSandbox: FC = () => {
                       <div className="text-[10px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>→ {venture.name}</div>
                     </div>
                     {staffTab === 'available' && (
-                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(s.cost)); setStaff(p => { const n = [...p]; n[s.id - 1] = true; return n; }); } }}
+                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(s.cost)); setStaff(p => { const n = [...p]; n[s.id - 1] = true; return n; }); playSFX('progress/staff'); } }}
                         disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs"
                         style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.SUCCESS}, #00cc88)`, color: '#000' }
                           : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>
@@ -1116,16 +1208,34 @@ const GameSandbox: FC = () => {
                   }} />;
                 })()}
               </button>
-              <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Upgrades ({upgrades.filter(Boolean).length}/48)</span>
+              <span className="font-bold" style={{ color: CONSTANTS.THEME.PRIMARY }}>Upgrades ({upgrades.filter(Boolean).length}/{UPGRADE_DATA.length})</span>
               <div className="w-6"></div>
             </div>
-            <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden">
-              {UPGRADE_SEQUENCE.map((upgradeId, seqIndex) => {
-                const upgrade = UPGRADE_DATA.find(u => u.id === upgradeId)!;
+            <div className="flex-1 overflow-y-auto p-3 space-y-2 [&::-webkit-scrollbar]:hidden"
+              ref={(el) => {
+                // Auto-scroll to first unpurchased upgrade using scrollTop
+                if (el && !el.dataset.scrolled) {
+                  el.dataset.scrolled = 'true';
+                  const firstUnpurchased = UPGRADE_DATA.findIndex((u, i) => {
+                    const prevOwned = i === 0 || upgrades[UPGRADE_DATA[i - 1].id - 1];
+                    return prevOwned && !upgrades[u.id - 1];
+                  });
+                  if (firstUnpurchased > 0) {
+                    const target = el.children[firstUnpurchased] as HTMLElement;
+                    if (target) {
+                      setTimeout(() => {
+                        // Scroll so target is at top with small padding
+                        el.scrollTop = target.offsetTop - el.offsetTop;
+                      }, 50);
+                    }
+                  }
+                }
+              }}>
+              {UPGRADE_DATA.map((upgrade, idx) => {
                 const isOwned = upgrades[upgrade.id - 1];
-                const prevOwned = seqIndex === 0 || upgrades[UPGRADE_SEQUENCE[seqIndex - 1] - 1];
+                const prevOwned = idx === 0 || upgrades[UPGRADE_DATA[idx - 1].id - 1];
                 const isLocked = !prevOwned && !isOwned;
-                const canAfford = cash.gte(upgrade.cost);
+                const canAfford = safeCash.gte(upgrade.cost);
                 const venture = upgrade.ventureId ? VENTURE_DATA.find(v => v.id === upgrade.ventureId) : null;
                 const isGlobal = upgrade.ventureId === null;
 
@@ -1139,28 +1249,21 @@ const GameSandbox: FC = () => {
                       backgroundColor: isGlobal ? CONSTANTS.THEME.ACCENT + '15' : CONSTANTS.THEME.SURFACE,
                       border: isGlobal ? `1px solid ${CONSTANTS.THEME.ACCENT}40` : '1px solid transparent'
                     }}>
-                    <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0"
+                    <div className="w-10 h-10 rounded-lg flex items-center justify-center shrink-0 overflow-hidden"
                       style={{ backgroundColor: isOwned ? CONSTANTS.THEME.SUCCESS + '30' : isGlobal ? CONSTANTS.THEME.ACCENT + '30' : CONSTANTS.THEME.PRIMARY + '20' }}>
                       {(() => {
-                        if (isOwned) {
-                          const checkSprite = CONSTANTS.UI_ICONS[4];
-                          const checkScale = 20 / Math.max(checkSprite.w, checkSprite.h);
+                        // For venture-specific upgrades, always show venture icon
+                        if (venture) {
+                          const scale = 28 / Math.max(venture.sprite.w, venture.sprite.h);
                           return <div style={{
-                            width: checkSprite.w * checkScale, height: checkSprite.h * checkScale,
-                            backgroundImage: 'url(/img/ui-sprites.png)',
-                            backgroundPosition: `-${checkSprite.x * checkScale}px -${checkSprite.y * checkScale}px`,
-                            backgroundSize: `${270 * checkScale}px ${149 * checkScale}px`
+                            width: venture.sprite.w * scale, height: venture.sprite.h * scale,
+                            backgroundImage: 'url(/img/business-sprites.png)',
+                            backgroundPosition: `-${venture.sprite.x * scale}px -${venture.sprite.y * scale}px`,
+                            backgroundSize: `${560 * scale}px ${417 * scale}px`
                           }} />;
-                        } else if (isLocked) {
-                          const lockSprite = CONSTANTS.UI_ICONS[2];
-                          const lockScale = 20 / Math.max(lockSprite.w, lockSprite.h);
-                          return <div style={{
-                            width: lockSprite.w * lockScale, height: lockSprite.h * lockScale,
-                            backgroundImage: 'url(/img/ui-sprites.png)',
-                            backgroundPosition: `-${lockSprite.x * lockScale}px -${lockSprite.y * lockScale}px`,
-                            backgroundSize: `${270 * lockScale}px ${149 * lockScale}px`
-                          }} />;
-                        } else if (isGlobal) {
+                        }
+                        // For global upgrades, show globe icon
+                        if (isGlobal) {
                           const globeSprite = CONSTANTS.UI_ICONS[5];
                           const globeScale = 22 / Math.max(globeSprite.w, globeSprite.h);
                           return <div style={{
@@ -1169,27 +1272,23 @@ const GameSandbox: FC = () => {
                             backgroundPosition: `-${globeSprite.x * globeScale}px -${globeSprite.y * globeScale}px`,
                             backgroundSize: `${270 * globeScale}px ${149 * globeScale}px`
                           }} />;
-                        } else {
-                          return <span className="text-lg">⬆️</span>;
                         }
+                        return null;
                       })()}
                     </div>
                     <div className="flex-1 min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{upgrade.name}</div>
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-white truncate">{upgrade.name}</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded font-bold shrink-0"
+                        <span className="text-[9px] px-1.5 py-0.5 rounded font-bold"
                           style={{
                             backgroundColor: upgrade.effect.type === 'speed' ? CONSTANTS.THEME.ACCENT + '30' : CONSTANTS.THEME.PRIMARY + '30',
                             color: upgrade.effect.type === 'speed' ? CONSTANTS.THEME.ACCENT : CONSTANTS.THEME.PRIMARY
                           }}>{effectLabel}</span>
                       </div>
-                      <div className="text-[10px]" style={{ color: CONSTANTS.THEME.TEXT_MUTED }}>
-                        {isGlobal ? '🌐 All Ventures' : `→ ${venture?.name}`}
-                      </div>
-                      <div className="text-[9px] italic" style={{ color: 'rgba(255,255,255,0.4)' }}>"{upgrade.flavor}"</div>
+                      <div className="text-[9px] italic truncate" style={{ color: 'rgba(255,255,255,0.4)' }}>"{upgrade.flavor}"</div>
                     </div>
                     {!isOwned && !isLocked && (
-                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(upgrade.cost)); setUpgrades(p => { const n = [...p]; n[upgrade.id - 1] = true; return n; }); } }}
+                      <button onClick={() => { if (canAfford) { setCash(c => c.sub(upgrade.cost)); setUpgrades(p => { const n = [...p]; n[upgrade.id - 1] = true; return n; }); playSFX('progress/upgrade'); } }}
                         disabled={!canAfford} className="px-3 py-2 rounded-lg font-bold text-xs shrink-0"
                         style={canAfford ? { background: `linear-gradient(135deg, ${CONSTANTS.THEME.PRIMARY}, #ffaa00)`, color: '#000' }
                           : { backgroundColor: 'rgba(255,255,255,0.1)', color: '#555' }}>

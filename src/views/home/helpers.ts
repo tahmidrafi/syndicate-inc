@@ -18,12 +18,19 @@ export const formatMoney = (amount: number | Decimal): string => {
 
     // Use log10 to find the tier (break_infinity.js log10 returns number)
     const log = dec.log10();
-    const tier = Math.min(Math.floor(log / 3), CONSTANTS.SUFFIXES.length - 1);
+    const tier = Math.floor(log / 3);
 
-    // Scale the value
-    const scaled = dec.div(new Decimal(1000).pow(tier)).toNumber();
+    // If within suffix range, use suffix format
+    if (tier < CONSTANTS.SUFFIXES.length) {
+        const scaled = dec.div(new Decimal(1000).pow(tier)).toNumber();
+        return `$${scaled.toFixed(2)}${CONSTANTS.SUFFIXES[tier]}`;
+    }
 
-    return `$${scaled.toFixed(2)}${CONSTANTS.SUFFIXES[tier]}`;
+    // Beyond Dc: use scientific notation with exponent as multiple of 3
+    // Format: A ₓ ₁₀^B where B is multiple of 3
+    const exponent = tier * 3; // Already a multiple of 3
+    const scaled = dec.div(new Decimal(10).pow(exponent)).toNumber();
+    return `$${scaled.toFixed(2)} ₓ₁₀${exponent}`;
 };
 
 // Get current title based on peak cash
