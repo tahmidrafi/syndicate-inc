@@ -1,31 +1,1859 @@
 // Next, React
-import { FC, useState } from 'react';
+import { FC, useState, useEffect, useRef } from 'react';
 import pkg from '../../../package.json';
 import Decimal from 'break_infinity.js';
 
 // ❌ DO NOT EDIT ANYTHING ABOVE THIS LINE
 
-// Module imports for development - will be inlined for contest submission
-import { VENTURE_DATA } from './data/ventures';
-import { UPGRADE_DATA, UPGRADE_SEQUENCE } from './data/upgrades';
-import { STAFF_DATA } from './data/staff';
-import { GLOBAL_MILESTONES } from './data/globalMilestones';
-import { CONSTANTS } from './constants';
-import { LoadingScreen } from './LoadingScreen';
-import {
-  ensureDecimal,
-  formatMoney,
-  getCurrentTitle,
-  calculateCost,
-  calculateBulkCost,
-  getMilestoneInfo,
-  getSelfRevenueMultiplier,
-  getEffectiveStats,
-  getUpgradeMultipliers,
-  getHeatMultiplier,
-  BuyModifier,
-} from './helpers';
-import { initAudio, playBGM, playSFX, setBGMMuted, setSFXMuted, setMasterVolume, isBGMMuted, isSFXMuted, getMasterVolume } from './audioManager';
+// ============================================================================
+// CONTEST SUBMISSION: Single-File Merge
+// Replace this block with the contents of each file in order.
+// ============================================================================
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 1: types.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ TYPES START ═══
+
+export interface Milestone {
+  threshold: number;           // Number of ventures needed to reach this milestone
+  type: 'speed' | 'revenue';   // What this milestone boosts
+  multiplier: Decimal;         // How much it multiplies (e.g., 2 = x2)
+  target?: 'self' | number;    // Which venture to apply to: 'self' (default) or venture ID
+}
+
+export interface VentureDef {
+  id: number;
+  name: string;
+  baseCost: Decimal;
+  costMultiplier: number;       // Cost increase per unit owned (e.g., 1.07 = 7% increase)
+  baseRevenue: Decimal;
+  baseTime: number; // ms
+  sprite: { x: number; y: number; w: number; h: number };
+  mru: number; // Max Required Units
+  milestones: Milestone[]; // Milestone definitions with effects
+}
+
+export interface StaffDef {
+  id: number;
+  ventureId: number;
+  name: string;
+  title: string;
+  cost: Decimal;
+  sprite: { x: number; y: number; w: number; h: number };
+}
+
+export interface UpgradeDef {
+  id: number;
+  ventureId: number | null; // null = global upgrade
+  name: string;
+  cost: Decimal;
+  effect: { type: 'revenue' | 'speed' | 'heat'; multiplier: Decimal };
+  flavor: string;
+}
+
+export interface GlobalMilestone {
+  minOwned: number;            // Minimum owned required for EVERY venture
+  type: 'speed' | 'revenue';   // What this milestone boosts
+  multiplier: Decimal;         // How much it multiplies
+}
+
+// Runtime venture state (extends VentureDef)
+export interface Venture extends VentureDef {
+  owned: number;
+  progress: number;
+  timer: number;
+}
+// ═══ TYPES END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 2: constants.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ CONSTANTS START ═══
+
+export const CONSTANTS = {
+  THEME: {
+    PRIMARY: '#FFD700',      // Bright Gold
+    ACCENT: '#00FF88',       // Neon Green
+    BG: '#1a1a2e',           // Deep purple-blue
+    SURFACE: '#16213e',      // Rich navy
+    CARD: '#0f3460',         // Vibrant card blue
+    TEXT: '#ffffff',
+    TEXT_MUTED: '#a0a0a0',
+    DANGER: '#ff4757',       // Bright red
+    SUCCESS: '#00FF88',      // Neon green
+    WARNING: '#ffa502',      // Orange
+    GLOW: 'rgba(255,215,0,0.4)',
+  },
+  MATH: {
+    COST_BASE_MULTIPLIER: 1.15,
+    TICK_RATE_MS: 50,
+  },
+  HEAT: {
+    PER_PURCHASE: 0.001,           // +0.1% per unit purchased
+    PASSIVE_PER_MINUTE: 0.0001,    // +0.01%/min per active venture type
+    DECAY_RATE: 0.001,             // -0.1%/min natural decay when idle
+    REDUCTION_COST_MULT: 60,       // Fee = revenue/s × 60 to reduce 10%
+    CAUGHT_CHECK_INTERVAL_SEC: 60, // Check every 60 seconds
+    CAUGHT_THRESHOLD: 0.7,         // 70% = danger zone
+    CAUGHT_SENSITIVITY: 0.5,       // At 100% heat → 15% chance per check
+    BRIBE_COST_MULT: 600,          // Bribe = revenue/s × 600
+    FINE_COST_MULT: 300,           // Fine = revenue/s × 300
+    BRIBE_HEAT_RESET: 0.5,         // After bribe, heat → 50%
+  },
+  TITLES: [
+    { name: 'Street Rat', cashThreshold: new Decimal(0), jailMinutes: 10 },
+    { name: 'Errand Boy', cashThreshold: new Decimal(1e3), jailMinutes: 15 },
+    { name: 'Associate', cashThreshold: new Decimal(1e6), jailMinutes: 20 },
+    { name: 'Made Man', cashThreshold: new Decimal(1e9), jailMinutes: 30 },
+    { name: 'Capo', cashThreshold: new Decimal(1e12), jailMinutes: 60 },
+    { name: 'Underboss', cashThreshold: new Decimal(1e15), jailMinutes: 120 },
+    { name: 'Consigliere', cashThreshold: new Decimal(1e18), jailMinutes: 240 },
+    { name: 'Don', cashThreshold: new Decimal(1e21), jailMinutes: 360 },
+    { name: 'Godfather', cashThreshold: new Decimal(1e24), jailMinutes: 480 },
+    { name: 'Phantom King', cashThreshold: new Decimal(1e27), jailMinutes: 720 },
+    { name: 'Shadow Sovereign', cashThreshold: new Decimal(1e30), jailMinutes: 1080 },
+    { name: 'The All-Father', cashThreshold: new Decimal(1e33), jailMinutes: 1440 },
+  ],
+  // BigNum suffixes for display
+  SUFFIXES: ['', 'K', 'M', 'B', 'T', 'Qa', 'Qi', 'Sx', 'Sp', 'Oc', 'No', 'Dc'],
+  // Avatar sprite coordinates (4x3 grid in /img/avatar-sprites.png)
+  AVATARS: [
+    { x: 15, y: 12, w: 123, h: 127 },
+    { x: 152, y: 16, w: 121, h: 124 },
+    { x: 287, y: 9, w: 130, h: 132 },
+    { x: 425, y: 11, w: 121, h: 131 },
+    { x: 8, y: 159, w: 131, h: 138 },
+    { x: 153, y: 160, w: 126, h: 133 },
+    { x: 289, y: 156, w: 128, h: 139 },
+    { x: 425, y: 157, w: 121, h: 135 },
+    { x: 11, y: 320, w: 125, h: 138 },
+    { x: 153, y: 314, w: 121, h: 143 },
+    { x: 287, y: 311, w: 126, h: 145 },
+    { x: 425, y: 316, w: 118, h: 137 },
+  ],
+  // Rank icon coordinates (4x3 grid in /img/rank-sprites.png)
+  PROSPERITY_ICONS: [
+    { x: 11, y: 19, w: 118, h: 100 },
+    { x: 150, y: 10, w: 123, h: 111 },
+    { x: 287, y: 12, w: 130, h: 108 },
+    { x: 429, y: 8, w: 125, h: 113 },
+    { x: 11, y: 172, w: 124, h: 100 },
+    { x: 157, y: 161, w: 114, h: 109 },
+    { x: 287, y: 162, w: 126, h: 110 },
+    { x: 432, y: 166, w: 117, h: 108 },
+    { x: 13, y: 323, w: 116, h: 105 },
+    { x: 149, y: 316, w: 127, h: 116 },
+    { x: 289, y: 314, w: 126, h: 117 },
+    { x: 431, y: 326, w: 118, h: 102 },
+  ],
+  // Navigation icon coordinates (1x3 row in /img/nav-sprites.png)
+  NAV_ICONS: [
+    { x: 16, y: 12, w: 187, h: 187 },   // Empire
+    { x: 223, y: 11, w: 180, h: 185 },  // Staff
+    { x: 432, y: 15, w: 189, h: 180 },  // Upgrades
+  ],
+  // UI control icon coordinates (2x3 grid in /img/ui-sprites.png) - 270x149 sheet
+  UI_ICONS: [
+    { x: 12, y: 8, w: 64, h: 50 },   // 0: Back Arrow
+    { x: 99, y: 8, w: 61, h: 54 },   // 1: Close X
+    { x: 188, y: 5, w: 66, h: 57 },  // 2: Lock
+    { x: 6, y: 80, w: 73, h: 59 },   // 3: Save
+    { x: 99, y: 78, w: 64, h: 60 },  // 4: Checkmark
+    { x: 185, y: 78, w: 72, h: 62 }, // 5: Globe
+  ],
+  // Status icon coordinates (1x5 row in /img/status-sprites.png) - 450x104 sheet
+  STATUS_ICONS: [
+    { x: 13, y: 13, w: 71, h: 79 },  // 0: Heat/Fire
+    { x: 101, y: 21, w: 72, h: 69 }, // 1: Warning
+    { x: 188, y: 21, w: 73, h: 68 }, // 2: Siren/Danger
+    { x: 277, y: 18, w: 75, h: 67 }, // 3: Jail/Chains
+    { x: 364, y: 17, w: 76, h: 73 }, // 4: Staff Badge
+  ],
+  // Debug settings (set to false for production)
+  DEBUG: {
+    HEAT_PER_SECOND: 0.02,  // 2% heat increase per second for testing
+    ENABLED: false,         // Toggle debug mode - DISABLED for production
+  },
+  INITIAL_STATE: {
+    CASH: 5,              // Start with $5 - just enough to buy first venture
+    HEAT: 0,
+    PEAK_CASH: 5,
+  }
+};
+// ═══ CONSTANTS END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 3: data/globalMilestones.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ GLOBAL MILESTONES START ═══
+
+// Global Milestones: bonuses applied to ALL ventures when every venture meets threshold
+export const GLOBAL_MILESTONES: GlobalMilestone[] = [
+  { minOwned: 1, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 25, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 50, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 100, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 200, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 300, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 400, type: 'speed', multiplier: new Decimal(2) },
+  { minOwned: 500, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 600, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 700, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 800, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 900, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1000, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1100, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1200, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1300, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1400, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1500, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1600, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1700, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1800, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 1900, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2000, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2100, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2200, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2300, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2400, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2500, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2600, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2700, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2800, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 2900, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3000, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3100, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3200, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3300, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3400, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3500, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3600, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3700, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3800, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 3900, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4000, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4100, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4200, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4300, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4400, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4500, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4600, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4700, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4800, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 4900, type: 'revenue', multiplier: new Decimal(2) },
+  { minOwned: 5000, type: 'revenue', multiplier: new Decimal(2) },
+];
+// ═══ GLOBAL MILESTONES END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 4: data/ventures.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ VENTURES START ═══
+
+// Helper to generate milestones with default pattern (3 speed, 1 revenue, repeat)
+// Pattern: speed x2, speed x2, speed x2, revenue x2, speed x2, speed x2, speed x2, revenue x2
+export const makeMilestones = (thresholds: number[]): Milestone[] =>
+  thresholds.map((threshold, i) => ({
+    threshold,
+    type: ((i + 1) % 4 === 0 ? 'revenue' : 'speed') as 'speed' | 'revenue',
+    multiplier: new Decimal(2)
+  }));
+
+// Sprite sheet: /img/business-sprites.png (4 cols x 3 rows)
+export const VENTURE_DATA: VentureDef[] = [
+  {
+    id: 1, name: "Expired Food", baseCost: new Decimal(4), costMultiplier: 1.07, baseRevenue: new Decimal(1), baseTime: 600, sprite: { x: 9, y: 3, w: 127, h: 131 }, mru: 10_000, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 7250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 10000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+    ]
+  },
+  {
+    id: 2, name: "Replica Goods", baseCost: new Decimal(60), costMultiplier: 1.15, baseRevenue: new Decimal(60), baseTime: 2400, sprite: { x: 158, y: 5, w: 123, h: 121 }, mru: 6000, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 75, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 125, target: 1, type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 150, target: 3, type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 175, target: 4, type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 225, target: 5, type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 250, target: 1, type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 275, target: 3, type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 325, target: 4, type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 350, target: 5, type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 375, target: 1, type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 425, target: 3, type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 450, target: 4, type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 475, target: 5, type: 'revenue', multiplier: new Decimal(4) },
+      { threshold: 500, target: 6, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 525, target: 1, type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 550, target: 3, type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 575, target: 7, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 600, target: 4, type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 625, target: 5, type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 650, target: 8, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 675, target: 1, type: 'revenue', multiplier: new Decimal(6) },
+      { threshold: 700, target: 3, type: 'revenue', multiplier: new Decimal(6) },
+      { threshold: 725, target: 9, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 750, target: 4, type: 'revenue', multiplier: new Decimal(6) },
+      { threshold: 775, target: 5, type: 'revenue', multiplier: new Decimal(6) },
+      { threshold: 800, target: 10, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 825, target: 1, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 850, target: 3, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 875, target: 11, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 900, target: 4, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 925, target: 5, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 950, target: 12, type: 'revenue', multiplier: new Decimal(11) },
+      { threshold: 975, target: 6, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(7777777) },
+      { threshold: 1025, target: 7, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1050, target: 8, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1075, target: 9, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1100, target: 10, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1125, target: 11, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1150, target: 12, type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 1175, target: 'self', type: 'revenue', multiplier: new Decimal(777) },
+      { threshold: 1200, target: 1, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1250, target: 3, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1275, target: 4, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1300, target: 5, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1325, target: 6, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1350, target: 7, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1375, target: 8, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1400, target: 9, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1425, target: 10, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1450, target: 11, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1475, target: 12, type: 'revenue', multiplier: new Decimal(8) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(7777) },
+      { threshold: 1525, target: 1, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1550, target: 3, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1575, target: 4, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1600, target: 5, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1650, target: 6, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1700, target: 7, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1750, target: 8, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1775, target: 9, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1800, target: 10, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1825, target: 11, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1850, target: 12, type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 1875, target: 'self', type: 'revenue', multiplier: new Decimal(777) },
+      { threshold: 1900, target: 1, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 1925, target: 3, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 1950, target: 4, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 1975, target: 5, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2000, target: 6, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2025, target: 7, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2050, target: 8, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2075, target: 9, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2100, target: 10, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2125, target: 11, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2150, target: 12, type: 'revenue', multiplier: new Decimal(10) },
+      { threshold: 2175, target: 'self', type: 'revenue', multiplier: new Decimal(7777) },
+      { threshold: 2200, target: 1, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2250, target: 3, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2300, target: 4, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2350, target: 5, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2400, target: 6, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2450, target: 7, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2500, target: 8, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2550, target: 9, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2600, target: 10, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2650, target: 11, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2700, target: 12, type: 'revenue', multiplier: new Decimal(15) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(777) },
+      { threshold: 2800, target: 1, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 2850, target: 3, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 2900, target: 4, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 2950, target: 5, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3000, target: 6, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3050, target: 7, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3100, target: 8, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3150, target: 9, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3200, target: 10, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3250, target: 11, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3300, target: 12, type: 'revenue', multiplier: new Decimal(20) },
+      { threshold: 3350, target: 'self', type: 'revenue', multiplier: new Decimal(777) },
+      { threshold: 3400, target: 1, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3450, target: 3, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3500, target: 4, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3600, target: 5, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3700, target: 6, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3800, target: 7, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 3900, target: 8, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 4000, target: 9, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 4100, target: 10, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 4200, target: 11, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 4300, target: 12, type: 'revenue', multiplier: new Decimal(25) },
+      { threshold: 4400, target: 'self', type: 'revenue', multiplier: new Decimal(777) },
+      { threshold: 4500, target: 1, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 4600, target: 3, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 4700, target: 4, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 4800, target: 5, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 4900, target: 6, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5000, target: 7, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5100, target: 8, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5200, target: 9, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5300, target: 10, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5400, target: 11, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5500, target: 12, type: 'revenue', multiplier: new Decimal(30) },
+      { threshold: 5600, target: 'self', type: 'revenue', multiplier: new Decimal(50) },
+      { threshold: 5700, target: 'self', type: 'revenue', multiplier: new Decimal(50) },
+      { threshold: 5800, target: 'self', type: 'revenue', multiplier: new Decimal(50) },
+      { threshold: 5900, target: 'self', type: 'revenue', multiplier: new Decimal(50) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(50) },
+    ]
+  },
+  {
+    id: 3, name: "The Green Room", baseCost: new Decimal(720), costMultiplier: 1.14, baseRevenue: new Decimal(540), baseTime: 6000, sprite: { x: 299, y: 3, w: 113, h: 127 }, mru: 5500, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 4, name: "Protection Racket", baseCost: new Decimal(8_640), costMultiplier: 1.13, baseRevenue: new Decimal(4_320), baseTime: 12_000, sprite: { x: 432, y: 8, w: 123, h: 105 }, mru: 5_750, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 5, name: "The Snowline", baseCost: new Decimal(103_680), costMultiplier: 1.12, baseRevenue: new Decimal(51_540), baseTime: 24_000, sprite: { x: 0, y: 160, w: 148, h: 104 }, mru: 6_250, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 6, name: "Hardware Export", baseCost: new Decimal(1_244_160), costMultiplier: 1.11, baseRevenue: new Decimal(622_080), baseTime: 96_000, sprite: { x: 158, y: 146, w: 131, h: 123 }, mru: 6_000, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+    ]
+  },
+  {
+    id: 7, name: "The Neon Den", baseCost: new Decimal(14_929_920), costMultiplier: 1.1, baseRevenue: new Decimal(7_464_960), baseTime: 288_000, sprite: { x: 300, y: 154, w: 126, h: 115 }, mru: 7_000, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(7) },
+    ]
+  },
+  {
+    id: 8, name: "The Wash & Fold", baseCost: new Decimal(179_159_040), costMultiplier: 1.09, baseRevenue: new Decimal(89_579_520), baseTime: 864_000, sprite: { x: 444, y: 151, w: 113, h: 119 }, mru: 7_750, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(9) },
+      { threshold: 7250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 9, name: "Pyramid Scheme", baseCost: new Decimal(2_149_908_480), costMultiplier: 1.08, baseRevenue: new Decimal(1_074_954_240), baseTime: 2_592_000, sprite: { x: 3, y: 288, w: 143, h: 126 }, mru: 8_500, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 7250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 8250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 10, name: "Crypto Rug", baseCost: new Decimal(25_798_901_760), costMultiplier: 1.07, baseRevenue: new Decimal(12_899_450_880), baseTime: 7_776_000, sprite: { x: 160, y: 289, w: 122, h: 116 }, mru: 9_750, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 7250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9000, target: 'self', type: 'revenue', multiplier: new Decimal(7) },
+      { threshold: 9250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 9750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 11, name: "City Hall Lobby", baseCost: new Decimal(309_586_821_120), costMultiplier: 1.06, baseRevenue: new Decimal(154_793_410_560), baseTime: 23_328_000, sprite: { x: 300, y: 290, w: 124, h: 126 }, mru: 8_500, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 7250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 7750, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 8500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+  {
+    id: 12, name: "Shadow Government", baseCost: new Decimal(3_715_041_853_440), costMultiplier: 1.05, baseRevenue: new Decimal(1_857_520_926_720), baseTime: 69_984_000, sprite: { x: 429, y: 286, w: 127, h: 105 }, mru: 6_500, milestones: [
+      { threshold: 25, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 50, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 100, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 200, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 300, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 400, target: 'self', type: 'speed', multiplier: new Decimal(2) },
+      { threshold: 500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 1100, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1200, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1300, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1400, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1600, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1700, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1800, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 1900, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2000, target: 'self', type: 'revenue', multiplier: new Decimal(5) },
+      { threshold: 2250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 2750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 3750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 4750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5000, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5250, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5500, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 5750, target: 'self', type: 'revenue', multiplier: new Decimal(2) },
+      { threshold: 6000, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6250, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+      { threshold: 6500, target: 'self', type: 'revenue', multiplier: new Decimal(3) },
+    ]
+  },
+];
+// ═══ VENTURES END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 5: data/staff.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ STAFF START ═══
+
+export const STAFF_DATA: StaffDef[] = [
+  { id: 1, ventureId: 1, name: 'Mickey "One-Eye" Russo', title: 'Street Thug', cost: new Decimal(1000), sprite: { x: 9, y: 7, w: 142, h: 135 } },
+  { id: 2, ventureId: 2, name: 'Fingers Malone', title: 'Hustler', cost: new Decimal(15_000), sprite: { x: 164, y: 7, w: 144, h: 134 } },
+  { id: 3, ventureId: 3, name: 'Smokey Davis', title: 'Pusher', cost: new Decimal(100_000), sprite: { x: 320, y: 6, w: 144, h: 134 } },
+  { id: 4, ventureId: 4, name: 'Jackie "The Shark" Lao', title: 'Bookie', cost: new Decimal(500_000), sprite: { x: 477, y: 4, w: 147, h: 133 } },
+  { id: 5, ventureId: 5, name: 'Slick Eddie Valentine', title: 'Runner', cost: new Decimal(1_200_000), sprite: { x: 5, y: 151, w: 150, h: 138 } },
+  { id: 6, ventureId: 6, name: 'Nina Volkov', title: 'Smuggler', cost: new Decimal(10_000_000), sprite: { x: 161, y: 153, w: 150, h: 137 } },
+  { id: 7, ventureId: 7, name: 'Frankie "Dice" Moretti', title: 'Pit Boss', cost: new Decimal(100_000_000), sprite: { x: 320, y: 151, w: 148, h: 139 } },
+  { id: 8, ventureId: 8, name: 'Victor "The Collector" Crane', title: 'Cleaner', cost: new Decimal(500_000_000), sprite: { x: 476, y: 152, w: 149, h: 135 } },
+  { id: 9, ventureId: 9, name: 'Dr. Bernard Phillips', title: 'Recruiter', cost: new Decimal(10_000_000_000), sprite: { x: 5, y: 298, w: 151, h: 136 } },
+  { id: 10, ventureId: 10, name: 'Alexandra Sterling-Moore', title: 'Analyst', cost: new Decimal(100_000_000_000), sprite: { x: 162, y: 293, w: 148, h: 137 } },
+  { id: 11, ventureId: 11, name: 'William Crawford III', title: 'Lobbyist', cost: new Decimal(500_000_000_000), sprite: { x: 316, y: 291, w: 149, h: 137 } },
+  { id: 12, ventureId: 12, name: 'Maximilian von Richter', title: 'Puppeteer', cost: new Decimal(10_000_000_000_000), sprite: { x: 470, y: 290, w: 154, h: 140 } },
+];
+// ═══ STAFF END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 6: data/upgrades.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ UPGRADES START ═══
+
+// Sequence order for unlocking (index = unlock order)
+export const UPGRADE_SEQUENCE = [
+  // Tier 1
+  1, 2, 3, 4, 37, 5, 6, 7, 8, 38, 9, 10, 11, 12, 39,
+  // Tier 2  
+  13, 14, 15, 16, 40, 17, 18, 19, 20, 41, 21, 22, 23, 24, 42,
+  // Tier 3
+  25, 26, 27, 28, 43, 29, 30, 31, 32, 44, 33, 34, 35, 36, 45,
+  // Final globals
+  46, 47, 48
+];
+
+export const UPGRADE_DATA: UpgradeDef[] = [
+
+  { id: 1, ventureId: 1, name: 'New Expiration Labels', cost: new Decimal(250_000), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Sticky and misleading.' },
+  { id: 2, ventureId: 2, name: 'Better Glue', cost: new Decimal(500_000), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'It holds... mostly.' },
+  { id: 3, ventureId: 3, name: 'UV Lights', cost: new Decimal(1e6), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Grow faster.' },
+  { id: 4, ventureId: 4, name: 'Baseball Bats', cost: new Decimal(5e6), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Wooden persuasion.' },
+  { id: 5, ventureId: 5, name: 'Cutting Agents', cost: new Decimal(10e6), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Stretch the product.' },
+  { id: 6, ventureId: 6, name: 'Shipping Containers', cost: new Decimal(25e6), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Lost at sea.' },
+  { id: 7, ventureId: 7, name: 'Weighted Dice', cost: new Decimal(500e6), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Luck favors the house.' },
+  { id: 8, ventureId: 8, name: 'Extra Spin Cycle', cost: new Decimal(10e9), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Squeaky clean cash.' },
+  { id: 9, ventureId: 9, name: 'Velvet Rope Access', cost: new Decimal(50e9), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Exclusive clientele.' },
+  { id: 10, ventureId: 10, name: 'Discord Shills', cost: new Decimal(250e9), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'To the moon! 🚀' },
+  { id: 11, ventureId: 11, name: 'Campaign Donations', cost: new Decimal(1e12), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Democracy in action.' },
+  { id: 12, ventureId: 12, name: 'Puppet Politicians', cost: new Decimal(20e12), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Dancing on strings.' },
+  { id: 13, ventureId: null, name: 'Burner Phones', cost: new Decimal(50e12), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Untraceable comms.' },
+
+  { id: 14, ventureId: 1, name: 'School Lunch Contract', cost: new Decimal(100e12), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: "They won't notice." },
+  { id: 15, ventureId: 2, name: 'Fake Certificates', cost: new Decimal(500e12), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Genuine Italian leather.' },
+  { id: 16, ventureId: 3, name: 'Hydroponics System', cost: new Decimal(1e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Water cooled.' },
+  { id: 17, ventureId: 4, name: 'Local Police Bribe', cost: new Decimal(2e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Look the other way.' },
+  { id: 18, ventureId: 5, name: 'Fast Boats', cost: new Decimal(5e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Import logistics.' },
+  { id: 19, ventureId: 6, name: 'Customs Override', cost: new Decimal(7e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Green lane.' },
+  { id: 20, ventureId: 7, name: 'Card Counting AI', cost: new Decimal(10e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Beat the players.' },
+  { id: 21, ventureId: 8, name: 'Shell Company Network', cost: new Decimal(20e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Layers of legitimacy.' },
+  { id: 22, ventureId: 9, name: 'NDAs & Lawyers', cost: new Decimal(50e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Quick settlements.' },
+  { id: 23, ventureId: 10, name: 'Influencer Pump', cost: new Decimal(100e15), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Viral marketing.' },
+  { id: 24, ventureId: 11, name: 'Zoning Favors', cost: new Decimal(2e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Fast permits.' },
+  { id: 25, ventureId: 12, name: 'Media Monopoly', cost: new Decimal(5e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Control the cycle.' },
+  { id: 26, ventureId: null, name: 'Getaway Van', cost: new Decimal(7e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Quick exits.' },
+
+  { id: 27, ventureId: 1, name: 'Dumpster Diving Team', cost: new Decimal(10e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Fresh from the bin.' },
+  { id: 28, ventureId: 2, name: 'Canal Street Stall', cost: new Decimal(20e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Prime location.' },
+  { id: 29, ventureId: 3, name: 'Discreet Packaging', cost: new Decimal(32e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Pizza delivery style.' },
+  { id: 30, ventureId: 4, name: 'Insurance Policy', cost: new Decimal(50e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Faster collections.' },
+  { id: 31, ventureId: 5, name: 'Private Airstrip', cost: new Decimal(75e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Flying high.' },
+  { id: 32, ventureId: 6, name: 'Conflict Zone Demand', cost: new Decimal(100e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Selling to both sides.' },
+  { id: 33, ventureId: 7, name: 'VIP Whale Program', cost: new Decimal(200e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Champagne and regret.' },
+  { id: 34, ventureId: 8, name: 'Offshore Accounts', cost: new Decimal(500e18), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Instant transfers.' },
+  { id: 35, ventureId: 9, name: 'Celebrity Blackmail', cost: new Decimal(1e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Everyone has secrets.' },
+  { id: 36, ventureId: 10, name: 'Exit Liquidity', cost: new Decimal(25e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Thanks for playing.' },
+  { id: 37, ventureId: 11, name: 'No-Bid Contracts', cost: new Decimal(50e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Public-private partnership.' },
+  { id: 38, ventureId: 12, name: 'World Bank Access', cost: new Decimal(100e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'The final lever.' },
+  { id: 39, ventureId: null, name: 'Crooked Accountant', cost: new Decimal(200e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Creative numbers.' },
+
+  { id: 40, ventureId: 1, name: 'Safe House Network', cost: new Decimal(300e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Hideouts everywhere.' },
+  { id: 41, ventureId: 2, name: 'Police Scanner', cost: new Decimal(400e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Stay one step ahead.' },
+  { id: 42, ventureId: 3, name: 'Senator on Payroll', cost: new Decimal(500e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Expedited approvals.' },
+  { id: 43, ventureId: 4, name: 'International Syndicate', cost: new Decimal(600e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Global reach.' },
+  { id: 44, ventureId: 5, name: 'Private Army', cost: new Decimal(700e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Muscle for hire.' },
+  { id: 45, ventureId: 6, name: 'Intelligence Agency Mole', cost: new Decimal(800e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Eyes everywhere.' },
+  { id: 46, ventureId: 7, name: 'Swiss Vault', cost: new Decimal(900e21), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Untouchable reserves.' },
+  { id: 47, ventureId: 8, name: 'New Identity', cost: new Decimal(10e24), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Disappearing act.' },
+  { id: 48, ventureId: 9, name: 'Puppet Master', cost: new Decimal(1e27), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Pull all strings.' },
+  { id: 49, ventureId: 10, name: 'Deepfake Videos', cost: new Decimal(5e27), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Seeing is no longer believing.' },
+  { id: 50, ventureId: 11, name: 'Supreme Court Justice', cost: new Decimal(25e27), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Justice for sale.' },
+  { id: 51, ventureId: 12, name: 'Central Bank Insider', cost: new Decimal(100e27), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Print money legally.' },
+  { id: 52, ventureId: null, name: 'Satellite Network', cost: new Decimal(250e27), effect: { type: 'revenue', multiplier: new Decimal(3) }, flavor: 'Global surveillance.' },
+
+  { id: 53, ventureId: 1, name: 'Bioweapon Strain', cost: new Decimal(500e27), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Engineered to expire you.' },
+  { id: 54, ventureId: 2, name: 'Counterfeit Currency', cost: new Decimal(1e30), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'The real fake money.' },
+  { id: 55, ventureId: 3, name: 'Cartel Alliance', cost: new Decimal(5e30), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Plata o plomo.' },
+  { id: 56, ventureId: 4, name: 'Private Prison Contract', cost: new Decimal(25e30), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Crime pays both ways.' },
+  { id: 57, ventureId: 5, name: 'Submarine Fleet', cost: new Decimal(50e30), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Undetectable imports.' },
+  { id: 58, ventureId: 6, name: 'Nuclear Profiteering', cost: new Decimal(1e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Selling the unthinkable.' },
+  { id: 59, ventureId: 7, name: 'Rigged Lottery', cost: new Decimal(5e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'The only sure bet.' },
+  { id: 60, ventureId: 8, name: 'Federal Reserve Tap', cost: new Decimal(25e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Infinite clean money.' },
+  { id: 61, ventureId: 9, name: 'Billionaire Auction', cost: new Decimal(50e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Everything has a price.' },
+  { id: 62, ventureId: 10, name: 'Quantum Heist AI', cost: new Decimal(100e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Unhackable hacker.' },
+  { id: 63, ventureId: 11, name: 'Constitutional Amendment', cost: new Decimal(250e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Rewrite the rules.' },
+  { id: 64, ventureId: 12, name: 'Global Currency Control', cost: new Decimal(500e42), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Own the money itself.' },
+  { id: 65, ventureId: null, name: 'Orbital Station', cost: new Decimal(1e45), effect: { type: 'revenue', multiplier: new Decimal(4) }, flavor: 'Above all laws.' },
+
+  { id: 66, ventureId: 1, name: 'Plague Inc. License', cost: new Decimal(5e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Patient zero is profit.' },
+  { id: 67, ventureId: 2, name: 'Art Forgery Syndicate', cost: new Decimal(10e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Masterpieces on demand.' },
+  { id: 68, ventureId: 3, name: 'Planetary Grow Op', cost: new Decimal(25e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Space weed is legal.' },
+  { id: 69, ventureId: 4, name: 'Mercenary Nation', cost: new Decimal(100e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Borders are suggestions.' },
+  { id: 70, ventureId: 5, name: 'Interstellar Trade', cost: new Decimal(250e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Smuggling across galaxies.' },
+  { id: 71, ventureId: 6, name: 'Asteroid Mining Rights', cost: new Decimal(500e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Infinite raw materials.' },
+  { id: 72, ventureId: 7, name: 'Reality TV Empire', cost: new Decimal(750e45), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Everyone watches the house win.' },
+  { id: 73, ventureId: 8, name: 'Time Zone Arbitrage', cost: new Decimal(1e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Clean yesterday, dirty tomorrow.' },
+  { id: 74, ventureId: 9, name: 'Clone Army MLM', cost: new Decimal(5e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Your downline is literally you.' },
+  { id: 75, ventureId: 10, name: 'Neural Net Manipulation', cost: new Decimal(15e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Hack the human brain.' },
+  { id: 76, ventureId: 11, name: 'One World Government', cost: new Decimal(50e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Democracy was expensive.' },
+  { id: 77, ventureId: 12, name: 'Galactic Empire', cost: new Decimal(100e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Rule everything, everywhere.' },
+  { id: 78, ventureId: null, name: 'Dyson Sphere', cost: new Decimal(250e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Harness a star.' },
+
+  { id: 79, ventureId: null, name: 'Multiverse Portal', cost: new Decimal(500e48), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Steal from yourself.' },
+  { id: 80, ventureId: null, name: 'Time Machine', cost: new Decimal(1e51), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Already did this yesterday.' },
+  { id: 81, ventureId: null, name: 'Reality Engine', cost: new Decimal(1e54), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'Write your own physics.' },
+  { id: 82, ventureId: null, name: 'Omniscience', cost: new Decimal(1e60), effect: { type: 'revenue', multiplier: new Decimal(7) }, flavor: 'You already won.' },
+]
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 7: helpers.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ HELPERS START ═══
+
+// Helper to ensure we have a Decimal (HMR can lose prototypes)
+export const ensureDecimal = (val: Decimal | number): Decimal =>
+  val instanceof Decimal ? val : new Decimal(val);
+
+// Format money with suffixes (K, M, B, T, etc.)
+export const formatMoney = (amount: number | Decimal): string => {
+  const dec = ensureDecimal(amount);
+
+  // For small values, use simple formatting
+  if (dec.lt(1000)) return `$${dec.toFixed(0)}`;
+
+  // Use log10 to find the tier (break_infinity.js log10 returns number)
+  const log = dec.log10();
+  const tier = Math.floor(log / 3);
+
+  // If within suffix range, use suffix format
+  if (tier < CONSTANTS.SUFFIXES.length) {
+    const scaled = dec.div(new Decimal(1000).pow(tier)).toNumber();
+    return `$${scaled.toFixed(2)}${CONSTANTS.SUFFIXES[tier]}`;
+  }
+
+  // Beyond Dc: use scientific notation with exponent as multiple of 3
+  // Format: A ₓ ₁₀^B where B is multiple of 3
+  const exponent = tier * 3; // Already a multiple of 3
+  const scaled = dec.div(new Decimal(10).pow(exponent)).toNumber();
+  return `$${scaled.toFixed(2)} ₓ₁₀${exponent}`;
+};
+
+// Get current title based on peak cash
+export const getCurrentTitle = (peakCash: Decimal | number) => {
+  // Defensive: ensure we have a Decimal (HMR can lose prototypes)
+  const peakDecimal = ensureDecimal(peakCash);
+  let title = CONSTANTS.TITLES[0];
+  for (const t of CONSTANTS.TITLES) {
+    if (peakDecimal.gte(t.cashThreshold)) title = t;
+    else break;
+  }
+  return title;
+};
+
+export const calculateCost = (baseCost: Decimal | number, owned: number, costMultiplier: number): Decimal => {
+  return ensureDecimal(baseCost).mul(new Decimal(costMultiplier).pow(owned));
+};
+
+// Calculate cumulative cost for buying N units starting at current owned
+export const calculateBulkCost = (baseCost: Decimal | number, currentOwned: number, count: number, costMultiplier: number): Decimal => {
+  let total = new Decimal(0);
+  for (let i = 0; i < count; i++) {
+    total = total.add(calculateCost(baseCost, currentOwned + i, costMultiplier));
+  }
+  return total;
+};
+
+// Get milestone info for a venture
+export const getMilestoneInfo = (owned: number, milestones: Milestone[]) => {
+  let milestonesReached = 0;
+  let nextMilestone = milestones[0]?.threshold || Infinity;
+
+  for (let i = 0; i < milestones.length; i++) {
+    if (owned >= milestones[i].threshold) {
+      milestonesReached = i + 1;
+      nextMilestone = milestones[i + 1]?.threshold || Infinity;
+    } else {
+      nextMilestone = milestones[i].threshold;
+      break;
+    }
+  }
+
+  return { milestonesReached, nextMilestone };
+};
+
+// Calculate self-revenue multiplier for a venture at a given owned count
+// Only counts milestones that target 'self' and are 'revenue' type
+export const getSelfRevenueMultiplier = (owned: number, milestones: Milestone[]): Decimal => {
+  let multiplier = new Decimal(1);
+  for (const m of milestones) {
+    const target = m.target ?? 'self';
+    if (target === 'self' && m.type === 'revenue' && owned >= m.threshold) {
+      multiplier = multiplier.mul(m.multiplier);
+    }
+  }
+  return multiplier;
+};
+
+// Calculate effective time and revenue based on milestones from ALL ventures
+// Supports cross-venture targeting: milestones can boost other ventures
+// Also includes global milestones (bonuses when ALL ventures meet threshold)
+export const getEffectiveStats = (
+  targetVentureId: number,
+  baseRevenue: Decimal | number,
+  baseTime: number,
+  owned: number,
+  allVentures: { id: number; owned: number; milestones: Milestone[] }[]
+) => {
+  let speedMultiplier = new Decimal(1);
+  let revenueMultiplier = new Decimal(1);
+
+  // 1. Scan ALL ventures' milestones for bonuses targeting this venture
+  for (const sourceVenture of allVentures) {
+    const { milestonesReached } = getMilestoneInfo(sourceVenture.owned, sourceVenture.milestones);
+
+    for (let i = 0; i < milestonesReached; i++) {
+      const milestone = sourceVenture.milestones[i];
+      const target = milestone.target ?? 'self'; // Default to 'self' if not specified
+
+      // Check if this milestone targets our venture
+      const appliesToUs = (target === 'self' && sourceVenture.id === targetVentureId) ||
+        (typeof target === 'number' && target === targetVentureId);
+
+      if (appliesToUs) {
+        if (milestone.type === 'revenue') {
+          revenueMultiplier = revenueMultiplier.mul(milestone.multiplier);
+        } else {
+          speedMultiplier = speedMultiplier.mul(milestone.multiplier);
+        }
+      }
+    }
+  }
+
+  // 2. Apply GLOBAL milestones (when ALL ventures meet threshold)
+  const minOwnedAcrossAll = Math.min(...allVentures.map(v => v.owned));
+  for (const gm of GLOBAL_MILESTONES) {
+    if (minOwnedAcrossAll >= gm.minOwned) {
+      if (gm.type === 'revenue') {
+        revenueMultiplier = revenueMultiplier.mul(gm.multiplier);
+      } else {
+        speedMultiplier = speedMultiplier.mul(gm.multiplier);
+      }
+    }
+  }
+
+  // Speed stays as number for time division, revenue is full Decimal
+  const effectiveTime = baseTime / speedMultiplier.toNumber();
+  const effectiveRevenue = ensureDecimal(baseRevenue).mul(Math.max(1, owned)).mul(revenueMultiplier);
+
+  return { effectiveTime, effectiveRevenue, speedMultiplier, revenueMultiplier };
+};
+
+// Buy modifier types
+export type BuyModifier = 'x1' | 'x10' | 'x50' | 'xMax' | 'xNext';
+
+// Get upgrade multipliers for a specific venture (returns Decimals)
+export const getUpgradeMultipliers = (ventureId: number, upgrades: boolean[]) => {
+  let revenueMult = new Decimal(1);
+  let speedMult = new Decimal(1);
+
+  // Venture-specific upgrades
+  UPGRADE_DATA.filter(u => u.ventureId === ventureId && upgrades[u.id - 1])
+    .forEach(u => {
+      if (u.effect.type === 'revenue') revenueMult = revenueMult.mul(u.effect.multiplier);
+      if (u.effect.type === 'speed') speedMult = speedMult.mul(u.effect.multiplier);
+    });
+
+  // Global upgrades (ventureId === null)
+  UPGRADE_DATA.filter(u => u.ventureId === null && upgrades[u.id - 1])
+    .forEach(u => {
+      if (u.effect.type === 'revenue') revenueMult = revenueMult.mul(u.effect.multiplier);
+      if (u.effect.type === 'speed') speedMult = speedMult.mul(u.effect.multiplier);
+    });
+
+  return { revenueMult, speedMult };
+};
+
+// Get heat multiplier from upgrades (New Identity upgrade)
+export const getHeatMultiplier = (upgrades: boolean[]): Decimal => {
+  const hasNewIdentity = upgrades[46]; // Upgrade id=47 (0-indexed = 46)
+  return hasNewIdentity ? new Decimal(0.5) : new Decimal(1);
+};
+// ═══ HELPERS END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 8: audioManager.ts
+// PASTE CONTENT BELOW (remove 'export' keywords)
+// ════════════════════════════════════════════════════════════════════════════
+// ═══ AUDIO MANAGER START ═══
+// Singleton audio manager for BGM and SFX
+
+type BGMTrack = 'main' | 'danger' | 'jail';
+type SFXCategory = 'ui' | 'money' | 'progress' | 'heat';
+
+interface AudioSettings {
+  bgmMuted: boolean;
+  sfxMuted: boolean;
+  masterVolume: number;
+  bgmVolume: number;
+  sfxVolume: number;
+}
+
+const DEFAULT_SETTINGS: AudioSettings = {
+  bgmMuted: false,
+  sfxMuted: false,
+  masterVolume: 0.8,
+  bgmVolume: 0.5,
+  sfxVolume: 0.7,
+};
+
+class AudioManager {
+  private static instance: AudioManager | null = null;
+
+  private bgmElements: Map<BGMTrack, HTMLAudioElement> = new Map();
+  private sfxCache: Map<string, HTMLAudioElement> = new Map();
+  private currentBGM: BGMTrack | null = null;
+  private settings: AudioSettings = { ...DEFAULT_SETTINGS };
+  private initialized = false;
+
+  // BGM paths
+  private readonly BGM_PATHS: Record<BGMTrack, string> = {
+    main: '/audio/bgm/main.mp3',
+    danger: '/audio/bgm/danger.mp3',
+    jail: '/audio/bgm/jail.mp3',
+  };
+
+  // SFX paths - relative to /audio/sfx/
+  private readonly SFX_PATHS: Record<string, string> = {
+    // UI
+    'ui/click': '/audio/sfx/ui/click.wav',
+    'ui/error': '/audio/sfx/ui/error.flac',
+    'ui/decline': '/audio/sfx/ui/decline.wav',
+    // Money
+    'money/buy': '/audio/sfx/money/buy.wav',
+    'money/collect': '/audio/sfx/money/collect.wav',
+    'money/small': '/audio/sfx/money/small.wav',
+    'money/medium': '/audio/sfx/money/medium.wav',
+    'money/large': '/audio/sfx/money/large.wav',
+    // Progress
+    'progress/milestone': '/audio/sfx/progress/milestone.wav',
+    'progress/upgrade': '/audio/sfx/progress/upgrade.wav',
+    'progress/staff': '/audio/sfx/progress/staff.wav',
+    'progress/unlock': '/audio/sfx/progress/unlock.wav',
+    'progress/levelup': '/audio/sfx/progress/levelup.wav',
+    // Heat
+    'heat/rise': '/audio/sfx/heat/rise.wav',
+    'heat/max': '/audio/sfx/heat/max.wav',
+    'heat/bribe': '/audio/sfx/heat/bribe.wav',
+    'heat/paid': '/audio/sfx/heat/paid.wav',
+    'heat/jail': '/audio/sfx/heat/jail.wav',
+    'heat/release': '/audio/sfx/heat/release.wav',
+  };
+
+  private constructor() {
+    this.loadSettings();
+  }
+
+  static getInstance(): AudioManager {
+    if (!AudioManager.instance) {
+      AudioManager.instance = new AudioManager();
+    }
+    return AudioManager.instance;
+  }
+
+  // Initialize and preload audio (call after user interaction)
+  async init(): Promise<void> {
+    if (this.initialized) return;
+
+    // Create BGM elements
+    for (const [track, path] of Object.entries(this.BGM_PATHS)) {
+      const audio = new Audio(path);
+      audio.loop = true;
+      audio.volume = this.getEffectiveBGMVolume();
+      audio.preload = 'auto';
+      this.bgmElements.set(track as BGMTrack, audio);
+    }
+
+    // Preload critical SFX
+    const criticalSFX = ['ui/click', 'money/buy', 'money/collect', 'ui/error'];
+    for (const sfxId of criticalSFX) {
+      await this.preloadSFX(sfxId);
+    }
+
+    this.initialized = true;
+  }
+
+  private async preloadSFX(sfxId: string): Promise<void> {
+    if (this.sfxCache.has(sfxId)) return;
+
+    const path = this.SFX_PATHS[sfxId];
+    if (!path) return;
+
+    const audio = new Audio(path);
+    audio.preload = 'auto';
+    audio.volume = this.getEffectiveSFXVolume();
+    this.sfxCache.set(sfxId, audio);
+  }
+
+  // Play BGM with crossfade
+  playBGM(track: BGMTrack): void {
+    if (this.currentBGM === track) return;
+
+    // Fade out current
+    if (this.currentBGM) {
+      const current = this.bgmElements.get(this.currentBGM);
+      if (current) {
+        this.fadeOut(current, 500);
+      }
+    }
+
+    // Fade in new
+    const next = this.bgmElements.get(track);
+    if (next) {
+      next.currentTime = 0;
+      next.volume = 0;
+      next.play().catch(() => {/* Ignore autoplay errors */ });
+      this.fadeIn(next, 500, this.getEffectiveBGMVolume());
+    }
+
+    this.currentBGM = track;
+  }
+
+  // Play victory fanfare (one-shot, doesn't interrupt BGM)
+  playVictory(): void {
+    if (this.settings.sfxMuted) return;
+    const audio = new Audio('/audio/bgm/success.mp3');
+    audio.volume = this.getEffectiveSFXVolume();
+    audio.play().catch(() => { });
+  }
+
+  // Play SFX
+  playSFX(sfxId: string): void {
+    if (this.settings.sfxMuted) return;
+
+    const path = this.SFX_PATHS[sfxId];
+    if (!path) {
+      console.warn(`Unknown SFX: ${sfxId}`);
+      return;
+    }
+
+    // Use cached version or create new
+    let audio = this.sfxCache.get(sfxId);
+    if (audio) {
+      // Clone for overlapping sounds
+      audio = audio.cloneNode() as HTMLAudioElement;
+    } else {
+      audio = new Audio(path);
+    }
+
+    audio.volume = this.getEffectiveSFXVolume();
+    audio.play().catch(() => { });
+  }
+
+  // Volume helpers
+  private getEffectiveBGMVolume(): number {
+    return this.settings.bgmMuted ? 0 : this.settings.bgmVolume * this.settings.masterVolume;
+  }
+
+  private getEffectiveSFXVolume(): number {
+    return this.settings.sfxMuted ? 0 : this.settings.sfxVolume * this.settings.masterVolume;
+  }
+
+  // Fade helpers
+  private fadeOut(audio: HTMLAudioElement, durationMs: number): void {
+    const steps = 20;
+    const stepTime = durationMs / steps;
+    const volumeStep = audio.volume / steps;
+
+    let currentStep = 0;
+    const interval = setInterval(() => {
+      currentStep++;
+      audio.volume = Math.max(0, audio.volume - volumeStep);
+      if (currentStep >= steps) {
+        clearInterval(interval);
+        audio.pause();
+        audio.currentTime = 0;
+      }
+    }, stepTime);
+  }
+
+  private fadeIn(audio: HTMLAudioElement, durationMs: number, targetVolume: number): void {
+    const steps = 20;
+    const stepTime = durationMs / steps;
+    const volumeStep = targetVolume / steps;
+
+    audio.volume = 0;
+    let currentStep = 0;
+    const interval = setInterval(() => {
+      currentStep++;
+      audio.volume = Math.min(targetVolume, audio.volume + volumeStep);
+      if (currentStep >= steps) {
+        clearInterval(interval);
+      }
+    }, stepTime);
+  }
+
+  // Controls
+  toggleBGMMute(): boolean {
+    this.settings.bgmMuted = !this.settings.bgmMuted;
+    this.applyVolumes();
+    this.saveSettings();
+    return this.settings.bgmMuted;
+  }
+
+  toggleSFXMute(): boolean {
+    this.settings.sfxMuted = !this.settings.sfxMuted;
+    this.saveSettings();
+    return this.settings.sfxMuted;
+  }
+
+  setBGMMuted(muted: boolean): void {
+    this.settings.bgmMuted = muted;
+    this.applyVolumes();
+    this.saveSettings();
+  }
+
+  setSFXMuted(muted: boolean): void {
+    this.settings.sfxMuted = muted;
+    this.saveSettings();
+  }
+
+  isBGMMuted(): boolean {
+    return this.settings.bgmMuted;
+  }
+
+  isSFXMuted(): boolean {
+    return this.settings.sfxMuted;
+  }
+
+  setMasterVolume(level: number): void {
+    this.settings.masterVolume = Math.max(0, Math.min(1, level));
+    this.applyVolumes();
+    this.saveSettings();
+  }
+
+  getMasterVolume(): number {
+    return this.settings.masterVolume;
+  }
+
+  setBGMVolume(level: number): void {
+    this.settings.bgmVolume = Math.max(0, Math.min(1, level));
+    this.applyVolumes();
+    this.saveSettings();
+  }
+
+  setSFXVolume(level: number): void {
+    this.settings.sfxVolume = Math.max(0, Math.min(1, level));
+    this.saveSettings();
+  }
+
+  private applyVolumes(): void {
+    const bgmVol = this.getEffectiveBGMVolume();
+    for (const audio of this.bgmElements.values()) {
+      audio.volume = bgmVol;
+    }
+  }
+
+  // Persistence
+  private loadSettings(): void {
+    try {
+      const saved = localStorage.getItem('syndicate_audio');
+      if (saved) {
+        this.settings = { ...DEFAULT_SETTINGS, ...JSON.parse(saved) };
+      }
+    } catch {
+      this.settings = { ...DEFAULT_SETTINGS };
+    }
+  }
+
+  private saveSettings(): void {
+    try {
+      localStorage.setItem('syndicate_audio', JSON.stringify(this.settings));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  // Stop all audio
+  stopAll(): void {
+    for (const audio of this.bgmElements.values()) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    this.currentBGM = null;
+  }
+}
+
+// Export singleton getter
+export const getAudioManager = () => AudioManager.getInstance();
+
+// Convenience exports
+export const playBGM = (track: BGMTrack) => getAudioManager().playBGM(track);
+export const playSFX = (sfxId: string) => getAudioManager().playSFX(sfxId);
+export const playVictory = () => getAudioManager().playVictory();
+export const initAudio = () => getAudioManager().init();
+
+// Settings exports
+export const setBGMMuted = (muted: boolean) => getAudioManager().setBGMMuted(muted);
+export const setSFXMuted = (muted: boolean) => getAudioManager().setSFXMuted(muted);
+export const setMasterVolume = (level: number) => getAudioManager().setMasterVolume(level);
+export const isBGMMuted = () => getAudioManager().isBGMMuted();
+export const isSFXMuted = () => getAudioManager().isSFXMuted();
+export const getMasterVolume = () => getAudioManager().getMasterVolume();
+
+// ═══ AUDIO MANAGER END ═══
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// MODULE 9: LoadingScreen.tsx
+// PASTE CONTENT BELOW (remove 'export' keywords, keep React import reference)
+// ════════════════════════════════════════════════════════════════════════════
+
+// Assets to preload
+const PRELOAD_IMAGES = [
+  '/img/business-sprites.png',
+  '/img/staff-sprites.png',
+  '/img/avatar-sprites.png',
+  '/img/ui-sprites.png',
+  '/img/nav-sprites.png',
+  '/img/rank-sprites.png',
+  '/img/status-sprites.png',
+  '/img/loading-bg.png',
+  '/img/logo.png',
+];
+
+const PRELOAD_AUDIO = [
+  '/audio/bgm/main.mp3',
+  '/audio/bgm/danger.mp3',
+  '/audio/bgm/jail.mp3',
+  '/audio/bgm/success.mp3',
+  '/audio/sfx/heat/alert.mp3',
+  '/audio/sfx/heat/caught.mp3',
+  '/audio/sfx/heat/paid.mp3',
+  '/audio/sfx/heat/reduce.mp3',
+  '/audio/sfx/heat/release.mp3',
+  '/audio/sfx/heat/siren.mp3',
+  '/audio/sfx/money/bonus.mp3',
+  '/audio/sfx/money/buy.mp3',
+  '/audio/sfx/money/cash.mp3',
+  '/audio/sfx/money/collect.mp3',
+  '/audio/sfx/money/jackpot.mp3',
+  '/audio/sfx/progress/complete.mp3',
+  '/audio/sfx/progress/levelup.mp3',
+  '/audio/sfx/progress/milestone.mp3',
+  '/audio/sfx/progress/unlock.mp3',
+  '/audio/sfx/progress/upgrade.mp3',
+  '/audio/sfx/ui/click.mp3',
+  '/audio/sfx/ui/error.mp3',
+  '/audio/sfx/ui/success.mp3',
+];
+
+const LOADING_MESSAGES = [
+  "Warming up the money printer...",
+  "Bribing the loading bar...",
+  "Counting unmarked bills...",
+  "Establishing offshore accounts...",
+  "Silencing witnesses...",
+  "Greasing some palms...",
+  "Laundering the pixels...",
+  "Recruiting associates...",
+  "Shredding the evidence...",
+  "Buying the judges...",
+];
+
+interface LoadingScreenProps {
+  onComplete: () => void;
+}
+
+export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
+  const [progress, setProgress] = useState(0);
+  const [message, setMessage] = useState(LOADING_MESSAGES[0]);
+  const [isComplete, setIsComplete] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const totalAssets = PRELOAD_IMAGES.length + PRELOAD_AUDIO.length;
+    let loadedAssets = 0;
+
+    const updateProgress = () => {
+      if (!isMounted) return;
+      loadedAssets++;
+      const newProgress = Math.round((loadedAssets / totalAssets) * 100);
+      setProgress(newProgress);
+
+      // Update message periodically (only for active effect)
+      if (loadedAssets % 5 === 0) {
+        setMessage(LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)]);
+      }
+
+      if (loadedAssets >= totalAssets) {
+        setIsComplete(true);
+      }
+    };
+
+    // Preload images
+    PRELOAD_IMAGES.forEach(src => {
+      const img = new Image();
+      img.onload = updateProgress;
+      img.onerror = updateProgress; // Count even on error to not block
+      img.src = src;
+    });
+
+    // Preload audio
+    PRELOAD_AUDIO.forEach(src => {
+      const audio = new Audio();
+      audio.oncanplaythrough = updateProgress;
+      audio.onerror = updateProgress; // Count even on error
+      audio.src = src;
+    });
+
+    // Rotate messages while loading
+    const messageInterval = setInterval(() => {
+      if (isMounted && !isComplete) {
+        setMessage(LOADING_MESSAGES[Math.floor(Math.random() * LOADING_MESSAGES.length)]);
+      }
+    }, 2000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(messageInterval);
+    };
+  }, []);
+
+  const handleStart = () => {
+    // Initialize audio on user interaction
+    initAudio();
+    onComplete();
+  };
+
+  return (
+    <div
+      className="absolute inset-0 flex flex-col items-center justify-center z-[9999]"
+      style={{
+        backgroundImage: 'url(/img/loading-bg.png)',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center',
+        backgroundColor: '#0a0a1a', // Fallback
+      }}
+    >
+      {/* Overlay for better contrast */}
+      <div className="absolute inset-0 bg-black/40" />
+
+      {/* Content */}
+      <div className="relative z-10 flex flex-col items-center gap-8 px-8 max-w-sm w-full">
+        {/* Logo */}
+        <img
+          src="/img/logo.png"
+          alt="Syndicate Inc."
+          className="w-64 h-auto drop-shadow-2xl"
+          style={{ filter: 'drop-shadow(0 0 20px rgba(255,215,0,0.3))' }}
+        />
+
+        {/* Progress Section */}
+        <div className="w-full space-y-3">
+          {/* Progress Bar */}
+          <div
+            className="w-full h-3 rounded-full overflow-hidden"
+            style={{ backgroundColor: 'rgba(255,255,255,0.1)' }}
+          >
+            <div
+              className="h-full rounded-full transition-all duration-300 ease-out"
+              style={{
+                width: `${progress}%`,
+                background: 'linear-gradient(90deg, #ffd700, #ffaa00, #ffd700)',
+                boxShadow: '0 0 10px rgba(255,215,0,0.5)',
+              }}
+            />
+          </div>
+
+          {/* Percentage */}
+          <div className="text-center text-white/80 text-sm font-bold">
+            {progress}%
+          </div>
+
+          {/* Loading Message */}
+          <div
+            className="text-center text-sm italic min-h-[40px] flex items-center justify-center"
+            style={{ color: 'rgba(255,215,0,0.8)' }}
+          >
+            {message}
+          </div>
+        </div>
+
+        {/* Start Button */}
+        {isComplete && (
+          <button
+            onClick={handleStart}
+            className="px-12 py-4 rounded-xl font-bold text-xl uppercase tracking-widest transition-all duration-300 hover:scale-105 active:scale-95"
+            style={{
+              background: 'linear-gradient(135deg, #ffd700 0%, #ffaa00 50%, #ffd700 100%)',
+              color: '#000',
+              boxShadow: '0 0 30px rgba(255,215,0,0.5), inset 0 2px 4px rgba(255,255,255,0.3)',
+              textShadow: '0 1px 2px rgba(0,0,0,0.2)',
+            }}
+          >
+            Start
+          </button>
+        )}
+      </div>
+
+      {/* Version / Credits */}
+      <div className="absolute bottom-4 text-center text-white/30 text-xs">
+        v1.0 • Made with crime
+      </div>
+    </div>
+  );
+};
+
+export default LoadingScreen;
+
+
+// ════════════════════════════════════════════════════════════════════════════
+// END OF MODULES - MAIN COMPONENT BELOW
+// ════════════════════════════════════════════════════════════════════════════
+
 
 export const HomeView: FC = () => {
   return (
@@ -78,7 +1906,6 @@ export const HomeView: FC = () => {
 // -----------------------------------------------------------------------------
 // GAME COMPONENT
 // -----------------------------------------------------------------------------
-import { useEffect, useRef } from 'react';
 
 const GameSandbox: FC = () => {
   // Core Game State
@@ -940,14 +2767,7 @@ const GameSandbox: FC = () => {
                 }} />;
               })()}
             </button>
-
-            <div className="h-8 w-8 rounded-full flex items-center justify-center text-sm"
-              style={{ backgroundColor: CONSTANTS.THEME.PRIMARY + '20', color: CONSTANTS.THEME.PRIMARY }}>⚙️</div>
-            <div className="h-8 w-8 rounded-full flex items-center justify-center text-sm"
-              style={{ backgroundColor: CONSTANTS.THEME.ACCENT + '20', color: CONSTANTS.THEME.ACCENT }}>🏆</div>
           </div>
-
-
         </div>
 
         {/* BOTTOM NAVIGATION BAR */}
