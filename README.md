@@ -1,127 +1,210 @@
+# 💰 Syndicate Inc.
 
-# Solana dApp Scaffold Next
+A crime-themed idle/clicker game built with React, TypeScript, and Next.js.
 
-The Solana dApp Scaffold repos are meant to house good starting scaffolds for ecosystem developers to get up and running quickly with a front end client UI that integrates several common features found in dApps with some basic usage examples. Wallet Integration. State management. Components examples. Notifications. Setup recommendations.
+**Syndicate Inc.** is an addictive idle game where you build a criminal empire from the ground up. Start with selling expired food on the street and work your way up to running a shadow government. Manage your ventures, hire staff, unlock upgrades, and navigate the heat from law enforcement—all while watching your cash multiply exponentially.
 
-Responsive                     |  Desktop
-:-------------------------:|:-------------------------:
-![](scaffold-mobile.png)  |  ![](scaffold-desktop.png)
+Inspired by classic idle games like *Adventure Capitalist*, with a dark, noir-themed twist.
 
-## Getting Started
+---
 
-This is a [Next.js](https://nextjs.org/) project bootstrapped with [`create-next-app`](https://github.com/vercel/next.js/tree/canary/packages/create-next-app).
+## 🎯 Goal
 
-The responsive version for wallets and wallet adapter may not function or work as expected for mobile based on plugin and wallet compatibility. For more code examples and implementations please visit the [Solana Cookbook](https://solanacookbook.com/)
+Build the ultimate criminal empire! Purchase ventures, hire staff to automate them, unlock powerful upgrades, and reach the highest possible cash tier. But beware—the more you operate, the more heat you attract from the authorities.
 
-## Installation
+---
+
+## 🕹️ Game Mechanics
+
+### Core Gameplay Loop
+1. **Buy Ventures** - Invest cash to purchase income-generating businesses
+2. **Collect Revenue** - Tap ventures to collect earnings (or let staff auto-collect)
+3. **Upgrade & Expand** - Use profits to buy more ventures, upgrades, and staff
+4. **Manage Heat** - Balance aggressive expansion with law enforcement attention
+
+### 12 Unique Ventures (Businesses)
+
+| Tier | Venture | Description |
+|------|---------|-------------|
+| 1 | Expired Food | Street-level hustle |
+| 2 | Replica Goods | Fake merchandise |
+| 3 | The Green Room | Growing operations |
+| 4 | Protection Racket | "Insurance" collections |
+| 5 | The Snowline | Import logistics |
+| 6 | Hardware Export | Arms dealing |
+| 7 | The Neon Den | Underground casino |
+| 8 | The Wash & Fold | Money laundering |
+| 9 | Pyramid Scheme | Multi-level marketing |
+| 10 | Crypto Rug | Digital exit scams |
+| 11 | City Hall Lobby | Political corruption |
+| 12 | Shadow Government | Ultimate control |
+
+### Controls
+- **Tap Venture Card** - Start production cycle / Collect revenue
+- **Buy Modifier (Top Right)** - Toggle between x1, x10, x50, MAX, NEXT
+- **Bottom Navigation** - Switch between Empire, Staff, and Upgrades screens
+- **Save Button** - Manually save progress (auto-saves every 30 seconds)
+
+### Milestone System
+Each venture has **50+ milestones** that provide multipliers:
+- **Speed Milestones** - Reduce production time
+- **Revenue Milestones** - Increase earnings
+- **Cross-Venture Bonuses** - Some milestones boost other businesses
+
+### Global Milestones
+When ALL ventures reach a threshold (e.g., 25 each), global bonuses apply to your entire empire!
+
+### Staff System
+- **12 Staff Members** - One for each venture
+- Staff **automate** ventures (no tapping required)
+- Each has a unique name, title, and portrait
+- Example: *Mickey "One-Eye" Russo - Street Thug*
+
+### 82 Upgrades
+- **Venture-Specific** - Boost individual businesses
+- **Global Upgrades** - Affect all ventures
+- Unlock in sequence as you progress
+- Flavor text adds personality: *"Bribing the loading bar..."*
+
+### Heat System (Risk Management)
+- **Heat increases** with every purchase and over time
+- **Danger Zone** at 70%+ heat triggers warnings
+- **Getting Caught** - Pay a fine or go to jail
+- **Bribe Option** - Reduce heat for a price
+- **Jail Time** - Ventures pause, timer based on your rank
+
+### Title Progression
+Your rank rises with peak cash achieved:
+Street Rat → Errand Boy → Associate → Made Man → Capo → Underboss → Consigliere → Don → Godfather → Phantom King → Shadow Sovereign → The All-Father
+
+---
+
+## 💡 Playing Tips
+
+1. **Focus on Expired Food First** - It's cheap and fast, perfect for early game
+2. **Hire Staff ASAP** - Automation is key to idle income
+3. **Buy in Bulk** - Use x10 or MAX to hit milestones faster
+4. **Watch for Notification Dots** - Red dots indicate affordable upgrades/staff
+5. **Manage Your Heat** - Don't let it get too high before you can afford bribes
+6. **Milestone Thresholds** - Plan purchases around 25, 50, 100, 200, etc.
+7. **Global Milestones** - Balance venture levels for massive global bonuses
+
+---
+
+## 🚀 Getting Started
+
+### Prerequisites
+- Node.js 16+
+
+### Installation
 
 ```bash
 npm install
-# or
-yarn install
 ```
 
-## Build and Run
-
-Next, run the development server:
+### Development
 
 ```bash
 npm run dev
-# or
-yarn dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000) in your browser.
 
-You can start editing the page by modifying `pages/index.tsx`. The page auto-updates as you edit the file.
+### Production Build
 
-[API routes](https://nextjs.org/docs/api-routes/introduction) can be accessed on [http://localhost:3000/api/hello](http://localhost:3000/api/hello). This endpoint can be edited in `pages/api/hello.ts`.
-
-The `pages/api` directory is mapped to `/api/*`. Files in this directory are treated as [API routes](https://nextjs.org/docs/api-routes/introduction) instead of React pages.
-
-## Features
-
-Each Scaffold will contain at least the following features:
-
-```
-Wallet Integration with Auto Connec / Refresh
-
-State Management
-
-Components: One or more components demonstrating state management
-
-Web3 Js: Examples of one or more uses of web3 js including a transaction with a connection provider
-
-Sample navigation and page changing to demonstate state
-
-Clean Simple Styling 
-
-Notifications (optional): Example of using a notification system
-
+```bash
+npm run build
 ```
 
-A Solana Components Repo will be released in the near future to house a common components library.
+This is a static export (`next.config.js` sets `output: 'export'`); the build output lands in `/out` and can be hosted on any static file host.
 
+---
 
-### Structure
+## 🏗️ Technical Implementation
 
-The scaffold project structure may vary based on the front end framework being utilized. The below is an example structure for the Next js Scaffold.
- 
-```
-├── public : publically hosted files
-├── src : primary code folders and files 
-│   ├── components : should house anything considered a resuable UI component
-│   ├── contexts` : any context considered reusable and useuful to many compoennts that can be passed down through a component tree
-│   ├── hooks` : any functions that let you 'hook' into react state or lifecycle features from function components
-│   ├── models` : any data structure that may be reused throughout the project
-│   ├── pages` : the pages that host meta data and the intended `View` for the page
-│   ├── stores` : stores used in state management
-│   ├── styles` : contain any global and reusable styles
-│   ├── utils` : any other functionality considered reusable code that can be referenced
-│   ├── views` : contains the actual views of the project that include the main content and components within
-style, package, configuration, and other project files
+### Stack
+- **Framework**: Next.js 13 with React 18
+- **Math Engine**: break_infinity.js (handles 10^308+ numbers)
+- **Styling**: Tailwind CSS
+- **Audio**: HTML5 Web Audio API with crossfade BGM
+- **Language**: TypeScript
+- **State**: localStorage for save/load persistence
 
-```
+### Architecture
 
-## Contributing
+The core game (`src/views/home/index.tsx`) contains:
 
-Anyone is welcome to create an issue to build, discuss or request a new feature or update to the existing code base. Please keep in mind the following when submitting an issue. We consider merging high value features that may be utilized by the majority of scaffold users. If this is not a common feature or fix, consider adding it to the component library or cookbook. Please refer to the project's architecture and style when contributing. 
+1. **Type Definitions** - Interfaces for Ventures, Staff, Upgrades, Milestones
+2. **Constants** - Theme, math tuning, sprite coordinates
+3. **Data** - All 12 ventures, 12 staff, 82 upgrades, 50+ global milestones
+4. **Helper Functions** - Money formatting, cost calculations, milestone logic
+5. **Audio Manager** - Singleton for BGM crossfade and SFX
+6. **Loading Screen** - Asset preloader with progress bar
+7. **Game Component** - Main game loop and UI
 
-If submitting a feature, please reference the project structure shown above and try to follow the overall architecture and style presented in the existing scaffold.
+### Key Technical Features
 
-### Committing
+| Feature | Implementation |
+|---------|---------------|
+| Big Numbers | break_infinity.js Decimal class for values up to 10^308 |
+| Sprite Rendering | Atlas-based sprite sheets with dynamic scaling |
+| Save System | JSON serialization to localStorage, auto-save every 30s |
+| Audio Crossfade | 4-track BGM system (main → danger → jail → success) |
+| Heat Mechanics | Probability-based arrest checks with bribe/jail options |
+| Milestone Engine | Cross-venture targeting with per-milestone multipliers |
 
-To choose a task or make your own, do the following:
+### Performance Optimizations
+- 50ms game tick (not every frame) for calculations
+- Constants declared outside component (no re-allocation)
+- Audio cleanup on unmount
+- Conditional rendering for modals/overlays
+- Sprite atlases reduce HTTP requests
 
-1. [Add an issue](https://github.com/solana-dev-adv/solana-dapp-next/issues/new) for the task and assign it to yourself or comment on the issue
-2. Make a draft PR referencing the issue.
+---
 
-The general flow for making a contribution:
+## 🎨 Design
 
-1. Fork the repo on GitHub
-2. Clone the project to your own machine
-3. Commit changes to your own branch
-4. Push your work back up to your fork
-5. Submit a Pull request so that we can review your changes
+### Noir Visual Theme
+- Dark purple/blue backgrounds (#1a1a2e, #16213e)
+- Gold (#FFD700) and Neon Green (#00FF88) accents
+- Glassmorphism effects on cards
+- Animated shimmer on active ventures
 
-**NOTE**: Be sure to merge the latest from "upstream" before making a 
-pull request!
+### Audio Design
+- **4 BGM Tracks** - Mood-based crossfading
+- **19 SFX** - Immediate feedback for all actions
+- **Mute Toggles** - Separate BGM and SFX controls
 
-You can find tasks on the [project board](https://github.com/solana-dev-adv/solana-dapp-next/projects/1) 
-or create an issue and assign it to yourself.
+### Math Balancing
+- Cost multipliers range from 1.05 (cheap) to 1.15 (expensive)
+- Revenue scales with owned count × milestone multipliers
+- Heat accumulates per purchase and passively over time
+- Jail time scales with player rank (10 min → 24 hours)
 
+---
 
-## Learn More Next Js
+## ✨ Highlights
 
-To learn more about Next.js, take a look at the following resources:
+- 💰 **Deep Idle Mechanics** - 12 ventures, 82 upgrades, 50+ milestones each
+- 🎭 **Immersive Theme** - Full crime syndicate fantasy
+- 📈 **Big Number Satisfaction** - Watch cash grow from $5 to $10^60+
+- 🔊 **Rich Audio** - Dynamic BGM and satisfying SFX
+- 💾 **Persistent Progress** - Auto-save to localStorage
+- 📱 **Mobile-First Design** - Optimized for portrait phone screens
+- ⚡ **Smooth Performance** - Efficient React + tick-based updates
+- 🎨 **Polished UI** - Custom sprites, animations, and visual feedback
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+---
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js/) - your feedback and contributions are welcome!
+## 🏆 Credits
 
-## Deploy on Vercel
+Built by [Tahmid Rafi](https://github.com/tahmidrafi).
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+**Assets:**
+- Custom sprite sheets (AI-generated, hand-curated)
+- Original audio tracks
+- break_infinity.js for big number math
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/deployment) for more details.
+---
+
+*Build your empire. Bribe the cops. Become the All-Father.* 💰🔫
