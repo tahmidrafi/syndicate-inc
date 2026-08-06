@@ -1,20 +1,7 @@
-// Next, React
 import { FC, useState, useEffect, useRef } from 'react';
-import pkg from '../../../package.json';
 import Decimal from 'break_infinity.js';
 
-// ❌ DO NOT EDIT ANYTHING ABOVE THIS LINE
-
-// ============================================================================
-// CONTEST SUBMISSION: Single-File Merge
-// Replace this block with the contents of each file in order.
-// ============================================================================
-
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 1: types.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ TYPES START ═══
+// ─── Types ───
 
 export interface Milestone {
   threshold: number;           // Number of ventures needed to reach this milestone
@@ -65,14 +52,8 @@ export interface Venture extends VentureDef {
   progress: number;
   timer: number;
 }
-// ═══ TYPES END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 2: constants.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ CONSTANTS START ═══
 
 export const CONSTANTS = {
   THEME: {
@@ -184,14 +165,8 @@ export const CONSTANTS = {
     PEAK_CASH: 5,
   }
 };
-// ═══ CONSTANTS END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 3: data/globalMilestones.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ GLOBAL MILESTONES START ═══
 
 // Global Milestones: bonuses applied to ALL ventures when every venture meets threshold
 export const GLOBAL_MILESTONES: GlobalMilestone[] = [
@@ -249,14 +224,8 @@ export const GLOBAL_MILESTONES: GlobalMilestone[] = [
   { minOwned: 4900, type: 'revenue', multiplier: new Decimal(2) },
   { minOwned: 5000, type: 'revenue', multiplier: new Decimal(2) },
 ];
-// ═══ GLOBAL MILESTONES END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 4: data/ventures.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ VENTURES START ═══
 
 // Helper to generate milestones with default pattern (3 speed, 1 revenue, repeat)
 // Pattern: speed x2, speed x2, speed x2, revenue x2, speed x2, speed x2, speed x2, revenue x2
@@ -1009,14 +978,8 @@ export const VENTURE_DATA: VentureDef[] = [
     ]
   },
 ];
-// ═══ VENTURES END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 5: data/staff.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ STAFF START ═══
 
 export const STAFF_DATA: StaffDef[] = [
   { id: 1, ventureId: 1, name: 'Mickey "One-Eye" Russo', title: 'Street Thug', cost: new Decimal(1000), sprite: { x: 9, y: 7, w: 142, h: 135 } },
@@ -1032,14 +995,8 @@ export const STAFF_DATA: StaffDef[] = [
   { id: 11, ventureId: 11, name: 'William Crawford III', title: 'Lobbyist', cost: new Decimal(500_000_000_000), sprite: { x: 316, y: 291, w: 149, h: 137 } },
   { id: 12, ventureId: 12, name: 'Maximilian von Richter', title: 'Puppeteer', cost: new Decimal(10_000_000_000_000), sprite: { x: 470, y: 290, w: 154, h: 140 } },
 ];
-// ═══ STAFF END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 6: data/upgrades.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ UPGRADES START ═══
 
 // Sequence order for unlocking (index = unlock order)
 export const UPGRADE_SEQUENCE = [
@@ -1146,11 +1103,6 @@ export const UPGRADE_DATA: UpgradeDef[] = [
 ]
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 7: helpers.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ HELPERS START ═══
 
 // Helper to ensure we have a Decimal (HMR can lose prototypes)
 export const ensureDecimal = (val: Decimal | number): Decimal =>
@@ -1320,14 +1272,8 @@ export const getHeatMultiplier = (upgrades: boolean[]): Decimal => {
   const hasNewIdentity = upgrades[46]; // Upgrade id=47 (0-indexed = 46)
   return hasNewIdentity ? new Decimal(0.5) : new Decimal(1);
 };
-// ═══ HELPERS END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 8: audioManager.ts
-// PASTE CONTENT BELOW (remove 'export' keywords)
-// ════════════════════════════════════════════════════════════════════════════
-// ═══ AUDIO MANAGER START ═══
 // Singleton audio manager for BGM and SFX
 
 type BGMTrack = 'main' | 'danger' | 'jail';
@@ -1369,7 +1315,7 @@ class AudioManager {
   private readonly SFX_PATHS: Record<string, string> = {
     // UI
     'ui/click': '/audio/sfx/ui/click.wav',
-    'ui/error': '/audio/sfx/ui/error.flac',
+    'ui/error': '/audio/sfx/ui/error.wav',
     'ui/decline': '/audio/sfx/ui/decline.wav',
     // Money
     'money/buy': '/audio/sfx/money/buy.wav',
@@ -1643,13 +1589,8 @@ export const isBGMMuted = () => getAudioManager().isBGMMuted();
 export const isSFXMuted = () => getAudioManager().isSFXMuted();
 export const getMasterVolume = () => getAudioManager().getMasterVolume();
 
-// ═══ AUDIO MANAGER END ═══
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// MODULE 9: LoadingScreen.tsx
-// PASTE CONTENT BELOW (remove 'export' keywords, keep React import reference)
-// ════════════════════════════════════════════════════════════════════════════
 
 // Assets to preload
 const PRELOAD_IMAGES = [
@@ -1669,25 +1610,25 @@ const PRELOAD_AUDIO = [
   '/audio/bgm/danger.mp3',
   '/audio/bgm/jail.mp3',
   '/audio/bgm/success.mp3',
-  '/audio/sfx/heat/alert.mp3',
-  '/audio/sfx/heat/caught.mp3',
-  '/audio/sfx/heat/paid.mp3',
-  '/audio/sfx/heat/reduce.mp3',
-  '/audio/sfx/heat/release.mp3',
-  '/audio/sfx/heat/siren.mp3',
-  '/audio/sfx/money/bonus.mp3',
-  '/audio/sfx/money/buy.mp3',
-  '/audio/sfx/money/cash.mp3',
-  '/audio/sfx/money/collect.mp3',
-  '/audio/sfx/money/jackpot.mp3',
-  '/audio/sfx/progress/complete.mp3',
-  '/audio/sfx/progress/levelup.mp3',
-  '/audio/sfx/progress/milestone.mp3',
-  '/audio/sfx/progress/unlock.mp3',
-  '/audio/sfx/progress/upgrade.mp3',
-  '/audio/sfx/ui/click.mp3',
-  '/audio/sfx/ui/error.mp3',
-  '/audio/sfx/ui/success.mp3',
+  '/audio/sfx/ui/click.wav',
+  '/audio/sfx/ui/error.wav',
+  '/audio/sfx/ui/decline.wav',
+  '/audio/sfx/money/buy.wav',
+  '/audio/sfx/money/collect.wav',
+  '/audio/sfx/money/small.wav',
+  '/audio/sfx/money/medium.wav',
+  '/audio/sfx/money/large.wav',
+  '/audio/sfx/progress/milestone.wav',
+  '/audio/sfx/progress/upgrade.wav',
+  '/audio/sfx/progress/staff.wav',
+  '/audio/sfx/progress/unlock.wav',
+  '/audio/sfx/progress/levelup.wav',
+  '/audio/sfx/heat/rise.wav',
+  '/audio/sfx/heat/max.wav',
+  '/audio/sfx/heat/bribe.wav',
+  '/audio/sfx/heat/paid.wav',
+  '/audio/sfx/heat/jail.wav',
+  '/audio/sfx/heat/release.wav',
 ];
 
 const LOADING_MESSAGES = [
@@ -1850,58 +1791,19 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
 export default LoadingScreen;
 
 
-// ════════════════════════════════════════════════════════════════════════════
-// END OF MODULES - MAIN COMPONENT BELOW
-// ════════════════════════════════════════════════════════════════════════════
 
 
 export const HomeView: FC = () => {
   return (
-    <div className="flex min-h-screen flex-col bg-black text-white">
-      {/* HEADER – fake Scrolly feed tabs */}
-      <header className="flex items-center justify-center border-b border-white/10 py-3">
-        <div className="flex items-center gap-2 rounded-full bg-white/5 px-2 py-1 text-[11px]">
-          <button className="rounded-full bg-slate-900 px-3 py-1 font-semibold text-white">
-            Feed
-          </button>
-          <button className="rounded-full px-3 py-1 text-slate-400">
-            Casino
-          </button>
-          <button className="rounded-full px-3 py-1 text-slate-400">
-            Kids
-          </button>
+    <div className="flex min-h-screen flex-col items-center justify-center bg-black text-white px-4 py-3">
+      <div className="relative aspect-[9/16] w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 shadow-[0_0_40px_rgba(56,189,248,0.35)]">
+        <div className="flex h-full flex-col items-center justify-start px-3 pb-3 pt-3">
+          <GameSandbox />
         </div>
-      </header>
-
-      {/* MAIN – central game area (phone frame) */}
-      <main className="flex flex-1 items-center justify-center px-4 py-3">
-        <div className="relative aspect-[9/16] w-full max-w-sm overflow-hidden rounded-3xl border border-white/10 bg-gradient-to-b from-slate-900 via-slate-950 to-slate-900 shadow-[0_0_40px_rgba(56,189,248,0.35)]">
-          {/* Fake “feed card” top bar inside the phone */}
-          <div className="flex items-center justify-between px-3 py-2 text-[10px] text-slate-400">
-            <span className="rounded-full bg-white/5 px-2 py-1 text-[9px] uppercase tracking-wide">
-              Scrolly Game
-            </span>
-            <span className="text-[9px] opacity-70">#NoCodeJam</span>
-          </div>
-
-          {/* The game lives INSIDE this phone frame */}
-          <div className="flex h-[calc(100%-26px)] flex-col items-center justify-start px-3 pb-3 pt-1">
-            <GameSandbox />
-          </div>
-        </div>
-      </main>
-
-      {/* FOOTER – tiny version text */}
-      <footer className="flex h-5 items-center justify-center border-t border-white/10 px-2 text-[9px] text-slate-500">
-        <span>Scrolly · v{pkg.version}</span>
-      </footer>
+      </div>
     </div>
   );
 };
-
-// ✅ THIS IS THE ONLY PART YOU EDIT FOR THE JAM
-// Replace this entire GameSandbox component with the one AI generates.
-// Keep the name `GameSandbox` and the `FC` type.
 
 // -----------------------------------------------------------------------------
 // GAME COMPONENT
