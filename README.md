@@ -2,6 +2,8 @@
 
 A crime-themed idle/clicker game built with React, TypeScript, and Next.js.
 
+🎮 **[Play the Demo](https://syndicate-inc-tahmidrafi.netlify.app)**
+
 **Syndicate Inc.** is an addictive idle game where you build a criminal empire from the ground up. Start with selling expired food on the street and work your way up to running a shadow government. Manage your ventures, hire staff, unlock upgrades, and navigate the heat from law enforcement—all while watching your cash multiply exponentially.
 
 Inspired by classic idle games like *Adventure Capitalist*, with a dark, noir-themed twist.
