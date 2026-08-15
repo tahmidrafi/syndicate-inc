@@ -1,6 +1,6 @@
 # 💰 Syndicate Inc.
 
-A crime-themed idle/clicker game built with React, TypeScript, and Next.js.
+A mafia-themed idle/clicker game built with React, TypeScript, and Next.js.
 
 🎮 **[Play the Demo](https://syndicate-inc-tahmidrafi.netlify.app)**
 
@@ -188,7 +188,7 @@ The core game (`src/views/home/index.tsx`) contains:
 ## ✨ Highlights
 
 - 💰 **Deep Idle Mechanics** - 12 ventures, 82 upgrades, 50+ milestones each
-- 🎭 **Immersive Theme** - Full crime syndicate fantasy
+- 🎭 **Immersive Theme** - Full mafia syndicate fantasy
 - 📈 **Big Number Satisfaction** - Watch cash grow from $5 to $10^60+
 - 🔊 **Rich Audio** - Dynamic BGM and satisfying SFX
 - 💾 **Persistent Progress** - Auto-save to localStorage
